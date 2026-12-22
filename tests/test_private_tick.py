@@ -1,0 +1,69 @@
+import unittest, json
+from tests import test_desktop_context as fixtures
+
+class Routing(unittest.TestCase):
+    def setUp(self):
+        self.f=fixtures.Conversations()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        self.f.db.execute("UPDATE session_admissions SET payload_json=json_set(payload_json,'$.surface_v1.client.kind','mobile','$.surface_v1.client.name','hermes-mobile-ios') WHERE target_session_id='here'")
+        self.f.db.commit()
+        import importlib.util
+        self.assertIsNotNone(importlib.util.find_spec('ops.private_tick'))
+        from ops import private_tick
+        self.t=private_tick
+    def read(self):return self.t.collect(self.f.path,'owner',1500)
+    def test_owner_pair(self):
+        self.assertIn('here',[x.sid for x in self.read()])
+        self.f.db.execute("update sessions set user_id='foreign' where id='here'")
+        self.f.db.commit()
+        self.assertNotIn('here',[x.sid for x in self.read()])
+    def test_pause_and_automation(self):
+        self.f.text('here',1100,'Necesito preparar Museo Bruma',extra={'automation_v1':True})
+        self.assertNotIn(1100,[x.at for x in self.read()])
+        self.f.text('live',1200,'Pausa Initiative')
+        self.assertTrue(self.t.paused(self.read(),1000))
+    def test_context_close_and_restart(self):
+        rows=self.read(); options=list(self.t.options(rows,1500,self.f.folder))
+        x,packet=options[0];self.assertEqual(x.sid,'here')
+        self.assertTrue(any('ideas' in h.text for h in packet.history))
+        self.assertTrue(self.t.reserve(self.f.folder,x))
+        self.assertFalse(self.t.reserve(self.f.folder,x))
+        self.assertNotIn(x,[v for v,_ in self.t.options(self.read(),1500,self.f.folder)])
+        self.f.text('else',1120,'Museo Bruma ya lo resolví')
+        self.assertNotIn(x,[v for v,_ in self.t.options(self.read(),1500,self.f.folder.parent)])
+    def test_later_reply(self):
+        self.f.text('here',1100,'Aquí tienes la pieza de Museo Bruma para los niños.',assistant=True)
+        x,p=next(self.t.options(self.read(),1500,self.f.folder))
+        self.assertTrue(any('pieza' in h.text for h in p.history))
+    def test_desktop_cli(self):
+        self.f.text('here',1110,'Necesito preparar Museo Bruma',extra={'cli_turn_v1':{}})
+        self.assertIn(1110,[x.at for x in self.read()])
+    def test_one_delivery_and_pause(self):
+        self.assertTrue(hasattr(self.t,'tick'))
+        root=self.f.folder
+        posted=[]
+        def draft(doc,current):
+            self.assertTrue(current())
+            return json.dumps(dict(basis=['n0','b0'],title='Una entrada jugando',gap='Apertura',body='Cierra los ojos. Escucha el viento entre los árboles. ¿Qué pájaro imaginarías entre las ramas?'))
+        def post(sid,body,current):
+            self.assertTrue(current());posted.append(body);return True
+        def tick():return self.t.tick(root,self.f.path,'owner',800,lambda:1500,draft,post)
+        self.assertEqual(tick(),'filed');self.assertEqual(tick(),'daily-limit')
+        (root/'stop').touch();self.assertEqual(tick(),'paused');self.assertEqual(len(posted),1)
+    def test_close_midflight(self):
+        self.assertTrue(hasattr(self.t,'tick'))
+        def draft(doc,current):
+            self.f.text('here',1250,'Ya lo resolví. https://example.invalid');self.assertFalse(current());return 'SILENCIO'
+        self.assertEqual(self.t.tick(self.f.folder,self.f.path,'owner',800,lambda:1500,draft,None),'stale')
+    def test_pause_pending(self):
+        self.f.text('here',1230,'Pausa Initiative',status='started')
+        self.assertTrue(self.t.paused(self.read(),800))
+    def test_unfinished_turn(self):
+        self.f.text('else',1230,'Otro asunto',status='started')
+        self.assertFalse(list(self.t.options(self.read(),1500,self.f.folder)))
+    def test_prior_piece(self):
+        def draft(doc,current):
+            self.assertIn('Cartel de bienvenida',doc)
+            return json.dumps(dict(basis=['n0','b0'],gap='Entrada',title='Otra apertura',body=self.f.previous.split('\n\n')[1]))
+        self.assertEqual(self.t.tick(self.f.folder,self.f.path,'owner',800,lambda:1500,draft,None),'withheld')

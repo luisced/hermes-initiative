@@ -1,0 +1,15 @@
+name: initiative
+manifest_version: 2
+api_version: 1
+version: 1.0.0
+description: Follows your goals, promises and reminders in a private journal and tells you on time, in your Hermes Inbox. Spanish.
+author: luisced
+license: MIT
+tags: [productivity, proactive, goals, reminders, spanish]
+provides_tools:
+  - initiative_goal_add
+  - initiative_followup
+  - initiative_commit
+  - initiative_decide
+  - initiative_card
+  - initiative_status

@@ -1,0 +1,127 @@
+"""/initiative: what is pending, settled with a tap in the owner's own chat.
+
+Typing only chooses what to look at. Every change comes from a button the owner
+pressed, and is saved only if the item is still as it was shown.
+"""
+from datetime import datetime, timedelta
+import os
+from pathlib import Path
+import sqlite3
+import time
+
+from .daily import Store, identity
+from .private_tools import OPEN, ROOT, WAIT, ZONE, words
+from .timebase import worker_lock
+
+PAGE = 3
+MORE = 'more'
+LISTED = 15
+KINDS = dict(goal='Meta', commitment='Compromiso', promise='Promesa', decision='Decisión', review='Revisión',
+             card='Por decidir', reminder='Recordatorio', checkin='Seguimiento', waiting='En espera')
+
+
+def _when(due):
+    return datetime.fromtimestamp(due, ZONE).strftime('%d/%m %H:%M')
+
+
+def _label(row):
+    text = row['text'] if len(row['text']) <= 60 else row['text'][:59]+'…'
+    return text+(' · '+_when(row['due']) if row.get('due') else '')
+
+
+def _labels(rows):
+    names = [_label(row) for row in rows]
+    return [name+' · '+row['id'][:6] if names.count(name) > 1 else name for name, row in zip(names, rows)]
+
+
+class Panel:
+    def __init__(self, home, owner, ask, can, *, clock=time.time, wait=WAIT):
+        self.root = Path(home).joinpath(*ROOT)
+        self.owner, self.ask, self.can, self.clock, self.wait = owner, ask, can, clock, wait
+
+    def run(self, text):
+        try:
+            closed = self.closed()
+            if closed:
+                return closed
+            store = Store(self.root, self.owner) if (self.root/'daily.sqlite').exists() else None
+            return self.browse(store, words(text or ''))
+        except BlockingIOError:
+            return 'Initiative está ocupado; inténtalo en un momento.'
+        except (OSError, sqlite3.Error, ValueError):
+            return 'Initiative no está disponible ahora.'
+
+    def closed(self):
+        if not all(os.path.lexists(self.root/part) for part in ('enabled', 'daily-start', 'lock')):
+            return 'Initiative no está disponible ahora.'
+        return 'Initiative está en pausa.' if os.path.lexists(self.root/'stop') else None
+
+    def browse(self, store, said):
+        suggested = said[:1] == ['sugerencias']
+        states = ('suggested',) if suggested else OPEN+('held', 'uncertain')
+        rows = [x for x in (store.items() if store else ()) if x['state'] in states and not x.get('delivery_owner')]
+        rows.sort(key=lambda x: (x.get('due') is None, x.get('due') or -x.get('created', 0)))
+        said = said[suggested:]
+        if said:
+            rows = [x for x in rows if x['id'] in said or set(said) <= set(words(x['text']))]
+            if not rows:
+                return 'No encontré nada pendiente con ese nombre.'
+        if not rows:
+            return 'No hay sugerencias.' if suggested else 'No tienes nada pendiente.'
+        if not self.can():
+            lines = [f"- {KINDS.get(x['kind'], x['kind'])}: {_label(x)} [{x['id']}]" for x in rows[:LISTED]]
+            return '\n'.join(lines+([f'Y {len(rows)-LISTED} más.'] if len(rows) > LISTED else []))
+        row = rows[0] if said and len(rows) == 1 else self.pick(rows)
+        return self.settle(store, row) if row else 'Sin cambios.'
+
+    def pick(self, rows):
+        names = _labels(rows)
+        for start in range(0, len(rows), PAGE):
+            page = [dict(value=row['id'], label=name, description=KINDS.get(row['kind'], row['kind']))
+                    for row, name in zip(rows[start:start+PAGE], names[start:start+PAGE])]
+            if start+PAGE < len(rows):
+                page.append(dict(value=MORE, label='Ver más'))
+            value = self.ask('¿Cuál?', page)
+            if value != MORE:
+                return next((row for row in rows if row['id'] == value), None)
+        return None
+
+    def options(self, row):
+        """Label, what is told afterwards, and the change each button makes."""
+        drop = ('Descartar', 'Descartado', dict(state='cancelled', due=None))
+        if row['state'] == 'suggested':
+            # What someone else owes waits for them; what the owner owes is the owner's to do.
+            follow = dict(kind='commitment', actor='third', state='waiting') if row['kind'] == 'waiting' else dict(state='open')
+            return [('Sí, seguirlo', 'Lo sigo', follow), drop]
+        if row['kind'] == 'card' and row.get('options'):
+            out = [(o+(' (recomendada)' if o == row.get('recommendation') else ''), 'Elegiste «'+o+'»',
+                    dict(state='closed', answer=o, due=None)) for o in row['options']]
+            return out+[drop] if len(out) <= PAGE else out
+        if row['kind'] == 'goal':
+            return [('Cumplida', 'Meta cumplida', dict(state='closed', due=None)), drop]
+        if row.get('repeat') and row.get('due'):
+            # Moving one day of a series would move all the following ones.
+            skip = row['due']+row['repeat']
+            return [('Saltar la próxima', 'Vuelve el '+_when(skip), dict(state='open', due=skip)),
+                    ('Dejar de repetir', 'Ya no se repite', dict(state='cancelled', due=None))]
+        now = self.clock()
+        tomorrow = (datetime.fromtimestamp(now, ZONE)+timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+        return [('Hecho', 'Hecho', dict(state='closed', due=None)),
+                ('En una hora', 'Te aviso el '+_when(now+3600), dict(state='open', due=now+3600)),
+                ('Mañana', 'Te aviso el '+_when(tomorrow.timestamp()), dict(state='open', due=tomorrow.timestamp())), drop]
+
+    def settle(self, store, row):
+        options = self.options(row)
+        value = self.ask(_label(row), [dict(value=str(n), label=label) for n, (label, _, _) in enumerate(options)])
+        if value is None:
+            return 'Sin cambios.'
+        _, told, change = options[int(value)]
+        with worker_lock(self.root, self.wait, lambda: True) as valid:
+            now = next((x for x in store.items() if x['id'] == row['id']), None)
+            if now != row:
+                return 'Eso cambió mientras elegías; no toqué nada.'
+            if not valid() or self.closed():
+                return 'Initiative está en pausa.'
+            store.ingest(dict(change, ref='panel:'+identity(f"{row['id']}:{row['version']}"),
+                              target=row['id'], expected=row['version']))
+        return f"Listo. {told}: {row['text']}"
