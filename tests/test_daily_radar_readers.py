@@ -14,6 +14,19 @@ EVENT = dict(id='event-a', summary='Acme revisión', status='confirmed',
              start=dict(dateTime='2027-01-15T10:00:00Z'), end=dict(dateTime='2027-01-15T11:00:00Z'))
 
 
+def alive(pid):
+    # `ps` and not /proc, which macOS does not have. A zombie has ended.
+    state = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith('Z')
+
+
+def until(done, limit):
+    end = time.monotonic()+limit
+    while not done() and time.monotonic() < end:
+        time.sleep(.02)
+    return done()
+
+
 class ReaderTests(unittest.TestCase):
     def test_text_rejects_secrets_and_instructions_before_clipping(self):
         self.assertEqual(readers.text('Acme\nrevisión pendiente'), 'Acme revisión pendiente')
@@ -61,22 +74,26 @@ Slow()('memory', {{}}, 'acme', 0, 2)
 '''
             parent = subprocess.Popen([sys.executable, '-c', code], cwd=Path(__file__).resolve().parent.parent,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            def until(done, limit):
-                end = time.monotonic()+limit
-                while not done() and time.monotonic() < end:
-                    time.sleep(.02)
-                return done()
-            def alive(pid):
-                try:
-                    return Path(f'/proc/{pid}/stat').read_text().rpartition(')')[2].split()[0] != 'Z'
-                except OSError:
-                    return False
             self.assertTrue(until(pids.exists, 5))
             parent.kill()
             parent.wait()
             both = pids.read_text().split()
             self.assertTrue(all(map(alive, both)))
             self.assertTrue(until(lambda: not any(map(alive, both)), 4))
+
+    def test_a_finished_reader_gives_its_answer_and_leaves_no_child(self):
+        read = readers.Readers()
+        def answer(*_):
+            return [dict(ref='child', text=str(subprocess.Popen(['sleep', '30']).pid))]
+        real = readers.decode
+        def late(raw):
+            time.sleep(.3)  # the reader has ended by the time its group is killed
+            return real(raw)
+        with patch.object(read, '_read', side_effect=answer), patch.object(readers, 'decode', late):
+            row, = read('memory', {}, 'acme', 0, 2)
+        self.assertTrue(until(lambda: not alive(row['text']), 2))
+        with patch.object(read, '_read', return_value=[]), patch.object(readers, 'decode', late):
+            self.assertEqual(read('memory', {}, 'acme', 0, 2), [])
 
     def test_json_rejects_duplicates_nonfinite_and_oversize(self):
         self.assertEqual(readers.decode(b'{"results":[]}'), dict(results=[]))

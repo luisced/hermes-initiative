@@ -5,7 +5,7 @@ import json, os, re, sqlite3, time
 from ops import desktop_context as c, desktop_pilot as pilot
 from ops.owner_routes import native_rows
 from initiative import settings
-from initiative.secret_text import secret
+from initiative.secret_text import names, secret
 
 DEFAULT_CLIENTS = (('desktop', 'hermes-desktop'), ('mobile', 'hermes-mobile-ios'))
 PAUSE=re.compile(r'(?:(?:'+settings.NAME+r'|oye|hey|hola|ok|ya|bueno|por favor) )*(?:pausa|para|desactiva|apaga|deten|stop|suspende) '
@@ -26,6 +26,7 @@ class Entry:
     reply:str
     end:float
     kind:str='turn'
+    hidden:str=''  # 'text' or 'reply' when that one was withheld and speaks of a secret; the words themselves are not kept
 
 
 def collect(path,owner,now,*,bindings=(),clients=()):
@@ -62,7 +63,7 @@ def collect(path,owner,now,*,bindings=(),clients=()):
             if not r['complete'] or not c.safe(text):
                 flag='pausa initiative' if pauses(text) else 'closed' if c.stopped(text) or CLOSED.search(norm(text)) else ''
                 kind='pending' if r['status']!='terminal' else 'control'
-                out.append(Entry(sid,r['timestamp'],flag,str(r['id']),'',r['timestamp'],kind))
+                out.append(Entry(sid,r['timestamp'],flag,str(r['id']),'',r['timestamp'],kind,'text' if names(text) or secret(text) else ''))
                 continue
             reply=db.execute("""SELECT content,timestamp FROM messages WHERE session_id=? AND id>?
                 AND role='assistant' AND finish_reason='stop' AND tool_calls IS NULL AND active=1
@@ -70,7 +71,8 @@ def collect(path,owner,now,*,bindings=(),clients=()):
                 AND id<coalesce((SELECT min(id) FROM messages WHERE session_id=? AND role='user' AND id>?),9223372036854775807)
                 ORDER BY id DESC LIMIT 1""",(sid,r['id'],sid,r['id'])).fetchone()
             answer=reply[0] if reply and c.safe(reply[0]) else ''
-            out.append(Entry(sid,r['timestamp'],r['content'],c.sha256(norm(r['content']).encode()).hexdigest(),answer,reply[1] if reply else r['timestamp']))
+            veiled='reply' if reply and not answer and (names(reply[0]) or secret(reply[0])) else ''
+            out.append(Entry(sid,r['timestamp'],r['content'],c.sha256(norm(r['content']).encode()).hexdigest(),answer,reply[1] if reply else r['timestamp'],hidden=veiled))
         db.create_function('topic',1,lambda _:1)
         for w in db.execute(c._WORK,(owner,args['since'],now)):
             marker=json.loads(w['model_config'] or '{}',object_pairs_hook=c.desktop._unique).get('cron_inbox')

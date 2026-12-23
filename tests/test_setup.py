@@ -256,6 +256,24 @@ class Setup(unittest.TestCase):
                               env=dict(PATH=os.defpath, HOME=str(self.home.parent), HERMES_HOME=str(self.home)))
         self.assertEqual((done.stdout.split(), done.returncode), (['Asia/Tokyo', '3'], 0), done.stderr[-500:])
 
+    def test_follow_ups_are_on_until_turned_off_and_stay_so(self):
+        self.run_('setup', '--timezone', 'Asia/Tokyo')
+        self.assertTrue(settings.load(self.home)['followups'])
+        self.run_('setup', '--followups', 'off')
+        self.run_('setup')
+        self.assertFalse(settings.load(self.home)['followups'])
+        self.run_('setup', '--followups', 'on')
+        self.assertTrue(settings.load(self.home)['followups'])
+
+    def test_without_a_model_nothing_is_looked_up_either(self):
+        self.run_('setup', '--timezone', 'Europe/Madrid', '--model', 'm', '--evidence', 'chats', '--drafts', 'on')
+        self.assertEqual((settings.load(self.home)['evidence'], settings.load(self.home)['drafts']), (['chats'], True))
+        with self.assertRaises(OSError):  # mail needs its file first
+            self.run_('setup', '--evidence', 'mail')
+        self.run_('setup', '--model', 'none')
+        self.assertEqual((settings.load(self.home)['model'], settings.load(self.home)['evidence']), (None, []))
+        self.assertFalse(settings.load(self.home)['drafts'])
+
     def test_every_module_a_routine_imports_is_installed(self):
         import ast
         for folder, names in setup.RUNTIME.items():

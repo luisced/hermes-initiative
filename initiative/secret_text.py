@@ -262,3 +262,22 @@ def halves(fields):
 def told(row):
     """Whether what an item says, read as one, tells a secret."""
     return halves([row.get(k) for k in ('text', 'why', 'person', 'recommendation', 'answer')]+list(row.get('options') or ()))
+
+
+def names(text):
+    """Whether it speaks of a secret, even if it does not tell it."""
+    text = _Text(text)
+    return any(text.named(n) for n in range(len(text.words)))
+
+
+def parted(texts, at, reach=2):
+    """Whether the text at this place tells a secret together with those around it: its name in one, its value in another.
+
+    None stands for a text that was withheld because it speaks of a secret: nothing next to it can be trusted.
+    """
+    low = max(0, at-reach)
+    around = texts[low:at+reach+1]
+    if None in around or secret('\n'.join(around)):
+        return True
+    return any(halves([other, texts[at]]) or secret(other+'\n'+texts[at]) or secret(texts[at]+'\n'+other)
+               for n, other in enumerate(around, low) if n != at and other)
