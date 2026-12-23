@@ -150,6 +150,7 @@ python -m unittest discover -s tests -t .
 ```
 
 Tests use a disposable home. Those that need Hermes are skipped unless you run them with Hermes' own Python.
+GitHub runs them on Linux and macOS for every pull request, without Hermes.
 `initiative/` holds the journal, tools and setup; `ops/` holds the scheduled routines.
 
 Ideas came from Hyperactive and Hermes Proactive Radar; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
