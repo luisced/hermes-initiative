@@ -18,6 +18,26 @@ class Routing(unittest.TestCase):
         self.f.db.execute("update sessions set user_id='foreign' where id='here'")
         self.f.db.commit()
         self.assertNotIn('here',[x.sid for x in self.read()])
+    def test_a_withheld_message_that_names_a_secret_guards_the_next(self):
+        from ops import evidence
+        row=dict(text='Museo Bruma',created=0)
+        for at,name in ((1210,'Museo Bruma: la contraseña del portal es'),(1310,'Museo Bruma, ¿cuál era la contraseña del portal?')):
+            with self.subTest(name=name):
+                self.f.text('here',at,name)
+                self.f.text('here',at+10,'Museo Bruma girasol2024x')
+                rows=self.read()
+                one,=[x for x in rows if x.at==at]
+                self.assertEqual((one.text,one.hidden),('','text'))
+                self.assertIn('Museo Bruma girasol2024x',[x.text for x in rows])
+                self.assertNotIn('girasol',str(evidence.said_about(row,'bruma',rows,0)))
+    def test_a_withheld_reply_that_asks_for_a_secret_guards_the_answer(self):
+        from ops import evidence
+        self.f.text('here',1210,'Museo Bruma')
+        self.f.text('here',1215,'¿Cuál es la contraseña del portal?',assistant=True)
+        self.f.text('here',1220,'Museo Bruma girasol2024x')
+        rows=self.read()
+        self.assertEqual([x.hidden for x in rows if x.at==1210],['reply'])
+        self.assertNotIn('girasol',str(evidence.said_about(dict(text='Museo Bruma',created=0),'bruma',rows,0)))
     def test_pause_and_automation(self):
         self.f.text('here',1100,'Necesito preparar Museo Bruma',extra={'automation_v1':True})
         self.assertNotIn(1100,[x.at for x in self.read()])

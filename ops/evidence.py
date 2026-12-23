@@ -9,7 +9,7 @@ import time
 
 from initiative import follow, settings
 from initiative.daily import identity
-from initiative.secret_text import secret
+from initiative.secret_text import parted, secret
 from ops.daily_radar import remember, terms
 from ops.daily_radar_readers import about, clip, text
 from ops.desktop_context import words
@@ -50,9 +50,17 @@ def query_of(row):
 
 
 def said_about(row, query, turns, since):
-    mine, out = subject(row['text']), []
+    mine, out, said = subject(row['text']), [], {}
+    # Each session as it was said, with the replies and what will not be used: the name of a secret may be in one of those.
+    for x in sorted((x for x in turns if x.kind != 'piece'), key=lambda x: x.at):
+        said.setdefault(x.sid, []).append(x)
+    said = {sid: ([part for x in all_ for part in (None if x.hidden == 'text' else x.text, None if x.hidden == 'reply' else x.reply)],
+                  {id(x): 2*n for n, x in enumerate(all_)}) for sid, all_ in said.items()}
     for x in turns:
         if x.kind != 'turn' or x.at <= since or '?' in x.text or not (mine & subject(x.text) or query and about(query, x.text)):
+            continue
+        texts, places = said[x.sid]
+        if parted(texts, places[id(x)], 4):  # two turns each way
             continue
         try:
             out.append(dict(ref='chat:'+identity(x.key+str(x.at)), at=x.at, text='me dijiste «'+clip(text(x.text, 8192), 160)+'»'))
@@ -142,6 +150,8 @@ def look(store, rows, now, read, chats, ask, live, left=lambda: 100, monotonic=t
         if not secret('\n'.join([row['text'], *(p['text'] for p in proof.values())])):
             keys[f'm{n}'] = (row['id'], proof)
             doc.append(entry)
+        else:
+            files[row['id']]['proof'] = []
     if doc and live() and left()-SPARE >= THINKING:
         try:
             verdicts = _judge(in_time(ask, json.dumps(doc, ensure_ascii=False), live, THINKING), {k: proof for k, (_, proof) in keys.items()})
@@ -151,9 +161,14 @@ def look(store, rows, now, read, chats, ask, live, left=lambda: 100, monotonic=t
         except Exception:
             tally('judge', False)
     for key, file in files.items():
-        store.file(key, now, file)
+        store.file(key, now, kept(file))
     remember(store.path.parent, counts, now)
     return files
+
+
+def kept(file):
+    """What stays in the journal: the one proof it cites, not everything that was read."""
+    return {k: v for k, v in file.items() if k != 'proof'}
 
 
 def missing(file):

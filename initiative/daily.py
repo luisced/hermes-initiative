@@ -62,6 +62,8 @@ class Store:
                 raise ValueError('stale revision')
             row.update({k:v for k,v in event.items() if k not in ('version','id','origin','expected','target')})
             row['version'] += 1
+            if row['state'] in ('closed','cancelled'):
+                db.execute('DELETE FROM files WHERE id=?',(key,))  # what was read about it, and its draft, are no longer needed
             db.execute('INSERT INTO journal VALUES(?,?,?,?)',(key,row['version'],time.time(),json.dumps(row,ensure_ascii=False)))
             db.execute('INSERT INTO seen VALUES(?,?)',(ref,key))
             db.executemany('INSERT OR IGNORE INTO seen VALUES(?,?)',[(mark,key) for mark in marks])
@@ -87,10 +89,11 @@ class Store:
             db.execute('INSERT OR REPLACE INTO files VALUES(?,?,?)', (key, at, json.dumps(data, ensure_ascii=False)))
 
     def files(self, key):
-        """Newest first, each with its moment."""
+        """The last eight and, however old, the one that holds its draft. Newest first, each with its moment."""
         with self.db() as db:
             return [dict(json.loads(data), at=at) for at, data in
-                    db.execute('SELECT at,data FROM files WHERE id=? ORDER BY at DESC LIMIT 8', (key,))]
+                    db.execute('''SELECT at,data FROM files WHERE id=:id AND (at IN (SELECT at FROM files WHERE id=:id ORDER BY at DESC LIMIT 8)
+                        OR at=(SELECT max(at) FROM files WHERE id=:id AND json_extract(data,'$.draft') IS NOT NULL)) ORDER BY at DESC''', dict(id=key))]
 
     def list_open(self):
         return [x for x in self.items() if x['state'] in ('open','waiting','clarify')]

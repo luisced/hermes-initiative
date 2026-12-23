@@ -139,6 +139,30 @@ class Drafts(unittest.TestCase):
         row = dict(id='z', kind='commitment', text='Mandar la propuesta a Ana', created=at(1, 9))
         self.assertEqual(drafts.write(self.store, row, {}, at(1, 15), broken, self.model, lambda: True), TEXT)
 
+    def test_a_secret_split_over_two_old_messages_is_not_used(self):
+        # Before the matter was noted: only drafts look that far back.
+        row = dict(id='z', kind='commitment', text='Mandar la propuesta a Ana', created=at(5, 9))
+        for first in ('Para Ana: la contraseña del portal es', '¿Ana, cuál era la contraseña del portal?'):
+            self.docs.clear()
+            self.turns = [Entry('s', at(1, 8), first, '1', '', at(1, 8)), Entry('s', at(1, 8, 5), 'Ana girasol2024x', '2', '', at(1, 8, 5))]
+            self.assertEqual(drafts.write(self.store, row, {}, at(5, 15), lambda: self.turns, self.model, lambda: True), TEXT)
+            self.assertEqual(self.docs[0]['known'], [])
+            self.assertNotIn('girasol', json.dumps(self.store.files('z')))
+
+    def test_a_draft_stays_after_many_looks(self):
+        key = self.ask()
+        for n in range(12):
+            self.store.file(key, at(2, 9, n), dict(looked={}, verdict='unknown', cite=None))
+        self.assertIn(TEXT, self.panel.run('borrador propuesta'))
+        self.assertEqual(len(self.store.files(key)), 9)
+
+    def test_figures_in_words_count(self):
+        for bad in ('Hola Ana, son quince mil pesos por todo.', 'Hola Ana, te lo mando en dos semanas.', 'Hi Ana, it will take three weeks.', 'Hola Ana, faltan veintitrés páginas.'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                drafts.admit(json.dumps(dict(draft=bad)), 'Mandar la propuesta a Ana')
+        for own, good in (('son 3 etapas', 'Hola Ana, son tres etapas en total.'), ('son tres etapas', 'Hola Ana, son 3 etapas en total.'), ('', 'Hola Ana, te mando una propuesta.')):
+            self.assertEqual(drafts.admit(json.dumps(dict(draft=good)), own), good)
+
     def test_who_owes_is_told(self):
         self.add('Que Ana mande el contrato', actor='third', person='Ana', due=None, state='waiting', created=at(1, 9)-3*86400)
         self.assertEqual(self.fire(at(1, 12)), 'filed')

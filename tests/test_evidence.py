@@ -131,7 +131,7 @@ class Mailbox(Case):
     def test_the_reader_matches_here_and_drops_what_is_unsafe(self):
         server = self.configure(dict(
             Sent=[mail('Ana Ruiz <ana@x.test>', 'Propuesta v2', at(3, 17), ref='a'), mail('Leo <leo@x.test>', 'Comida', at(3, 18), ref='b'),
-                  mail('Ana Ruiz <ana@x.test>', 'Tu clave es: 4821 NIP 4821', at(3, 19), ref='c'), mail('Ana <ana@x.test>', '<b>hola</b>', at(3, 20), ref='d')],
+                  mail('Ana Gil <gil@x.test>', 'Tu clave es: 4821 NIP 4821', at(3, 19), ref='c'), mail('Ana <ana@x.test>', '<b>hola</b>', at(3, 20), ref='d')],
             INBOX=[mail('yo', 'Contrato firmado', at(4, 9), sender='Ana Ruiz <ana@x.test>')]))
         read = readers.Readers(home=self.home)
         self.assertEqual([r['text'] for r in read('mail', dict(created=at(2, 9)), 'ana', at(5, 9), 5)], ['le escribiste a Ana Ruiz «Propuesta v2»'])
@@ -276,6 +276,52 @@ class Looking(Case):
         self.verdict = self.DONE
         self.fire(at(1, 15))
         self.assertIn('me dijiste «Listo, ya pagué la luz»', self.sent[-1])
+
+    SPLIT = (('Para Ana: la contraseña del portal es', 'Ana girasol2024x'), ('¿Ana, cuál era la contraseña del portal?', 'Ana girasol2024x'),
+             ('Ana girasol2024x', 'Ana, esa es la contraseña'), ('Ana, el NIP es', 'Ana, 4821'))
+
+    def test_a_secret_split_over_two_messages_goes_nowhere(self):
+        row = dict(id='a', kind='commitment', text='Mandar la propuesta a Ana', created=at(1, 9), state='waiting')
+        good = Entry('other', at(1, 14), 'Ya le mandé la propuesta a Ana', 'g', '', at(1, 14))
+        for first, second in self.SPLIT:
+            # As written, with something in between, and with the message that names it already withheld by Hermes' reader.
+            one, two = Entry('s', at(1, 13), first, '1', '', at(1, 13)), Entry('s', at(1, 13, 5), second, '2', '', at(1, 13, 5))
+            between = Entry('s', at(1, 13, 2), 'espera', '3', '', at(1, 13, 2))
+            veiled = Entry('s', at(1, 13), '', '1', '', at(1, 13), 'control', 'text')
+            reply = Entry('s', at(1, 13), 'Hola', '1', '¿Cuál es la contraseña?', at(1, 13))
+            for turns in ([one, two], [two, one], [one, between, two], [veiled, two], [reply, Entry('s', at(1, 13, 5), 'Ana girasol2024x', '2', '', at(1, 13, 5))]):
+                with self.subTest(turns=[t.text for t in turns]):
+                    self.asked.clear()
+                    self.turns, self.verdict = [*turns, good], self.DONE
+                    self.prove(self.store, [row], at(1, 15), lambda: True)
+                    self.assertEqual([p['text'] for p in self.asked[0][0]['proof']], ['me dijiste «Ya le mandé la propuesta a Ana»'])
+                    kept = json.dumps(self.store.files('a'), ensure_ascii=False)
+                    self.assertNotIn('girasol', kept)
+                    self.assertNotIn('4821', kept)
+
+    def test_a_split_secret_in_subjects_or_notes_is_not_read(self):
+        self.configure(dict(Sent=[mail('Ana <ana@x.test>', 'La contraseña del portal es', at(3, 17), ref='a'), mail('Ana <ana@x.test>', 'girasol2024x', at(3, 18), ref='b'),
+                                  mail('Ana <ana@y.test>', 'Propuesta v2', at(3, 19), ref='c')]))
+        self.assertEqual([r['text'] for r in readers.Readers(home=self.home)('mail', dict(created=at(2, 9)), 'ana', at(5, 9), 5)], ['le escribiste a Ana «Propuesta v2»'])
+        folder = self.home/'vault'/readers.MEETINGS[0]
+        folder.mkdir(parents=True)
+        (folder/'2026-12-03 - Umbrella semanal.md').write_text(
+            '<!-- notes:generated:start -->\n## Acciones\n- [x] Mandar propuesta\n- [x] Revisar contrato\n- [x] Llamar\n- [ ] La contraseña del portal es\n- [x] girasol2024x\n<!-- notes:generated:end -->')
+        rows = readers.Readers(vault=self.home/'vault', home=self.home)('done', {}, 'umbrella', at(5, 9), 5)
+        self.assertNotIn('girasol', str(rows))
+        self.assertIn('Mandar propuesta', str(rows))
+
+    def test_the_journal_keeps_only_what_is_cited_and_until_it_is_closed(self):
+        key = self.propose()
+        self.proof = dict(mail=[self.MAIL, dict(ref='mail:2', at=at(1, 14), text='le escribiste a Ana Ruiz «Comida»')])
+        self.verdict = self.DONE
+        self.fire(at(1, 15))
+        kept = json.dumps(self.store.files(key), ensure_ascii=False)
+        self.assertIn('Propuesta v2', kept)
+        self.assertNotIn('Comida', kept)
+        self.taps = ['Ya quedó']
+        self.panel.run('propuesta')
+        self.assertEqual(self.store.files(key), [])
 
     def test_nothing_older_than_the_matter_counts(self):
         self.propose()

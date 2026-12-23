@@ -155,10 +155,11 @@ class Follow(unittest.TestCase):
         self.fire(at(1, 17))
         self.assertEqual(len(self.asked()), 1)
         step = follow.plan(self.row(key), self.store.receipts(), at(1, 17))
-        self.assertEqual((step.asked, step.last), (0, False))
+        self.assertEqual((step.asked, step.last), (0, False))  # it does not say «sigue pendiente», but it counts
         for n in range(2, 28):
             self.fire(at(n, 15), ok=False)
-        self.assertEqual(len(self.asked()), follow.TRIES)
+        self.assertEqual(len(self.asked()), 3)
+        self.assertIn('pregunté 3 veces', follow.plan(self.row(key), self.store.receipts(), at(28, 15)).why)
 
     def test_it_can_be_turned_off(self):
         self.add('Pagar la luz', at(1, 12), kind='reminder')

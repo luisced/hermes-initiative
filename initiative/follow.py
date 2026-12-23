@@ -12,8 +12,7 @@ from . import settings
 ZONE = ZoneInfo(settings.values['timezone'])
 HOUR, DAY = 3600, 86400
 OPENS, CLOSES = 10, 20   # hours of the day in which it may ask
-TIMES = 3                # questions that reached him without an answer; then it stops
-TRIES = 6                # the same, counting those nobody confirmed
+TIMES = 3                # questions without an answer, counting those nobody confirmed: they may have arrived. Then it stops
 OLD = 7*DAY              # what ended longer ago is not brought up for the first time
 DAILY, APART, TOGETHER = 3, 2*HOUR, 3   # messages a day, seconds between them, matters in each
 
@@ -61,15 +60,15 @@ def plan(row, receipts, now):
     asked = sorted((at, status) for sid, (status, at) in receipts.items() if sid.startswith(base))
     reached = sum(status == 'filed' for _, status in asked)
     token = base+str(len(asked)+1)
-    if reached >= TIMES or len(asked) >= TRIES:
-        return Plan(None, reached, True, token, f'pregunté {reached} veces sin respuesta y ya no insisto')
+    if len(asked) >= TIMES:
+        return Plan(None, reached, True, token, f'pregunté {len(asked)} veces sin respuesta y ya no insisto')
     if asked:
         waits = (3*DAY, 7*DAY) if third else (DAY, 3*DAY)
         first = asked[-1][0]+waits[min(len(asked), 2)-1]
         why += ', y te pregunté el '+when(asked[-1][0])
     elif not check and now-first > OLD:
         return Plan(None, 0, False, token, 'es de hace más de una semana y no quise revivirlo')
-    return Plan(awake(first), reached, reached == TIMES-1, token, why)
+    return Plan(awake(first), reached, len(asked) == TIMES-1, token, why)
 
 
 def shown(cite):

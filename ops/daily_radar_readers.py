@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from initiative import settings
 from initiative.daily import identity
-from initiative.secret_text import secret
+from initiative.secret_text import parted, secret
 from ops.daily_intent import ZONE
 from ops.desktop_context import safe, words
 
@@ -301,7 +301,12 @@ class Readers:
             block = BLOCK.search(self._note(name, head=True).decode('utf-8', 'ignore'))
             # A note only has a day: the end of it, so one from the day the matter was noted still counts.
             at = min(now, datetime.fromisoformat(day+'T23:59').replace(tzinfo=ZONE).timestamp())
-            for line in re.findall(r'(?m)^- \[[xX]\] (.+)$', block[2] if block else ''):
+            lines = [line for line in (block[2] if block else '').splitlines() if line.strip()]
+            for n, line in enumerate(lines):
+                ticked = re.match(r'- \[[xX]\] (.+)$', line)
+                if not ticked or parted(lines, n):
+                    continue
+                line = ticked[1]
                 try:
                     said = clip(text(plain(line), MAX_BYTES), 120)
                     out.append(dict(ref='note:'+identity(name+said), at=at, text=f'en tu reunión quedó marcado «{said}»'))
@@ -313,9 +318,15 @@ class Readers:
         """Headers only: what he sent, or what the other person sent him. The search happens here, not in the server."""
         from initiative import mailbox
         third, out = item.get('actor') == 'third', []
-        for mail in mailbox.headers(mailbox.config(self.home.joinpath(*settings.ROOT)), 'inbox' if third else 'sent', item.get('created', now), timeout):
+        mails = mailbox.headers(mailbox.config(self.home.joinpath(*settings.ROOT)), 'inbox' if third else 'sent', item.get('created', now), timeout)
+        for mail in mails:
             who = ' '.join(name+' '+address.partition('@')[0] for name, address in mail['people'])
             if not about(query, who+' '+mail['subject']):
+                continue
+            # Read with the other subjects to the same people, wanted or not.
+            shared = {address for _, address in mail['people']}
+            thread = [m for m in mails if shared & {address for _, address in m['people']}]
+            if parted([m['subject'] for m in thread], next(n for n, m in enumerate(thread) if m is mail)):
                 continue
             try:
                 name, address = mail['people'][0]

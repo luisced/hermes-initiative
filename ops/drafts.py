@@ -12,7 +12,7 @@ from initiative import follow, settings
 from initiative.secret_text import secret
 from ops.daily_radar import remember
 from ops.desktop_context import safe, words
-from ops.evidence import EACH, SPARE, THINKING, in_time, query_of, said_about, unique
+from ops.evidence import EACH, SPARE, THINKING, in_time, kept, query_of, said_about, unique
 
 KEPT = 30*follow.DAY    # how far back his own words help to write it
 LONG = 1200
@@ -30,8 +30,23 @@ _WHEN = frozenset('''hoy manana ayer lunes martes miercoles jueves viernes sabad
     january february march april june july august september october november december'''.split())
 
 
+_ONES = """dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte
+    veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve treinta""".split()
+_ENGLISH = """two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
+    twenty""".split()
+_NUMBERS = ({w: str(n) for n, w in enumerate(_ONES, 2)} | {w: str(n) for n, w in enumerate(_ENGLISH, 2)}
+            | dict(veintiun='21', veintiuna='21', docena='12', dozen='12')
+            | {w: str(n*10) for n, w in enumerate('cuarenta cincuenta sesenta setenta ochenta noventa'.split(), 4)}
+            | {w: str(n*10) for n, w in enumerate('thirty forty fifty sixty seventy eighty ninety'.split(), 3)}
+            | dict(cien='100', ciento='100', cientos='100', hundred='100', mil='1000', miles='1000', thousand='1000', millon='1000000', millones='1000000', million='1000000')
+            | {w+end: str(n*100) for n, w in zip((2, 3, 4, 5, 6, 7, 8, 9), 'doscient trescient cuatrocient quinient seiscient setecient ochocient novecient'.split())
+               for end in ('os', 'as')})
+
+
 def _facts(text):
-    return set(re.findall(r'\d+', text)) | _WHEN & set(words(text))
+    """Figures, in digits or in words, weekdays and months. «tres» and «3» are the same one."""
+    said = words(text)
+    return set(re.findall(r'\d+', text)) | {_NUMBERS[w] for w in said if w in _NUMBERS} | _WHEN & set(said)
 
 
 def admit(raw, own):
@@ -81,5 +96,5 @@ def write(store, row, file, now, chats, ask, live, left=lambda: 100):
         text = admit(raw, own)
     except (ValueError, RecursionError):
         return ''  # not kept, so the next question may try again
-    store.file(row['id'], now, dict(file, draft=text))
+    store.file(row['id'], now, dict(kept(file), draft=text))
     return text

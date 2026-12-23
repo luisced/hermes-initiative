@@ -112,13 +112,15 @@ Then try it with `hermes initiative check-mail`, and turn it on with `hermes ini
 
 With `--drafts on`, the question about a matter that nothing shows done may bring a draft: one per matter, one per notice, and none for
 what is not solved by writing. Your model gets the matter and what the sources in `--evidence` found about it; with `chats`, also
-what you wrote about it in the last 30 days. Missing details are left as `___`. A draft with a figure, weekday or month that you did not
-mention is thrown away, but names and reasons cannot be checked: read it before you use it. To change it, ask the assistant in the chat.
+what you wrote about it in the last 30 days. Missing details are left as `___`. A draft with a figure (in digits or words), weekday or
+month that you did not mention is thrown away, but names and reasons cannot be checked: read it before you use it. To change it, ask the assistant in the chat.
 
 ## Your data
 
 - The journal is a SQLite file in `~/.hermes/plugin-data/initiative-conversations/`, readable only by you. It is **not
   encrypted**.
+- With `--evidence`, the journal also keeps when each place was looked at and the one finding that was cited: a short piece of a chat, a
+  note line, or a mail's subject and name. With `--drafts`, also the draft. Both are deleted when you close or discard the matter.
 - There is no telemetry. Notices only go to your own Inbox.
 - Goals and pending items are added to the prompt of your private chats, so your usual chat model sees them.
 - The Brief looks up recent goals and commitments, including what others have owed you for up to four weeks, by one or two words of their text, which may be a person's or a
