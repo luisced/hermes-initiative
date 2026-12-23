@@ -55,6 +55,10 @@ class Panel:
                 return follow.agenda(self.mine(store), store.receipts(), self.clock())
             if store and said[:2] == ['por', 'que']:
                 return self.why(store, said[2:])
+            if store and said[:1] == ['borrador']:
+                found = self.draft(store, said[1:])
+                if found:
+                    return found
             return self.browse(store, said)
         except BlockingIOError:
             return 'Initiative está ocupado; inténtalo en un momento.'
@@ -84,6 +88,20 @@ class Panel:
         _, row, history = max(found, key=lambda x: x[0])
         text = follow.explain(row, history, receipts, self.clock(), store.files(row['id']))
         return text+(f'\n\nHay {len(found)-1} más con ese nombre.' if said and len(found) > 1 else '')
+
+    def draft(self, store, said):
+        """The one it names, or the newest. None when a matter is itself called «borrador…» and there is no draft of it."""
+        found = []
+        for row in self.mine(store):
+            files = store.files(row['id'])
+            text = follow.drafted(files)
+            if text and (not said or row['id'] in said or set(said) <= set(words(row['text']))):
+                found.append((max(f['at'] for f in files if f.get('draft') == text), row['text'], text))
+        if found:
+            _, name, text = max(found)
+            return f'Borrador para «{name}»\n\n{text}\n\nNo se lo envié a nadie.'+f'\n\nHay {len(found)-1} más.'*(len(found) > 1)
+        named = any(set(['borrador', *said]) <= set(words(row['text'])) for row in self.mine(store))
+        return None if named else 'No tengo un borrador de eso. Pídeselo al asistente en el chat.'
 
     def browse(self, store, said):
         suggested = said[:1] == ['sugerencias']

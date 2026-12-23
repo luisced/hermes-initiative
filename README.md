@@ -21,6 +21,8 @@ every notice are in Spanish. [Resumen en español](#en-español).
   after that and three days after that. What others owe you gets more time. If you never answer, the third question is the last.
 - **It can look before asking**, if you let it: with a model and `--evidence`, a question becomes «le escribiste a Ana «Propuesta v2» el
   05/12 17:42. ¿Lo cierro?». You still decide. See [Evidence](#evidence).
+- **It can write a first version**, with `--drafts on`: the message you owe, or a kind reminder to who owes you. It comes with the
+  question and stays in `/initiative borrador`. It is never sent. See [Drafts](#drafts).
 - **`/initiative próximo`** shows what comes next and what waits for you; **`/initiative por qué`** explains a notice.
 - **A Brief at 08:00** covers goals that have stalled and, if you connect them, related notes and calendar events. It
   stays silent when there is nothing to say.
@@ -74,6 +76,7 @@ All of them belong to `hermes initiative setup`, and are kept until you change t
 | `--followups` | `on` | Ask whether reminders and promises are done; `off` only reminds |
 | `--model` | none | See below |
 | `--provider` | `openai-codex` | The Hermes provider that serves that model |
+| `--drafts` | `off` | Write a first version of what a pending matter needs; needs a model |
 | `--evidence` | none | `mail`, `chats` or `notes`; repeat for more, `none` for no source |
 
 Meeting notes are named `2027-01-08 - Title.md`, and only what sits between `<!-- notes:generated:start -->` and
@@ -105,6 +108,13 @@ For mail, create `mail.json` in the journal folder with permission 0600. The com
 
 Then try it with `hermes initiative check-mail`, and turn it on with `hermes initiative setup --evidence mail --evidence chats`.
 
+### Drafts
+
+With `--drafts on`, the question about a matter that nothing shows done may bring a draft: one per matter, one per notice, and none for
+what is not solved by writing. Your model gets the matter and what the sources in `--evidence` found about it; with `chats`, also
+what you wrote about it in the last 30 days. Missing details are left as `___`. A draft with a figure, weekday or month that you did not
+mention is thrown away, but names and reasons cannot be checked: read it before you use it. To change it, ask the assistant in the chat.
+
 ## Your data
 
 - The journal is a SQLite file in `~/.hermes/plugin-data/initiative-conversations/`, readable only by you. It is **not
@@ -129,7 +139,7 @@ Then try it with `hermes initiative check-mail`, and turn it on with `hermes ini
   hour the first times you use it.
 - The Brief is often empty.
 - If every routine fails, nothing reaches your Inbox to say so. `hermes initiative status` shows it.
-- It does not close anything by itself, and it cannot see that you already did something: it asks.
+- It does not close anything by itself. Without `--evidence` it cannot see that you already did something: it asks.
 
 ## Development
 

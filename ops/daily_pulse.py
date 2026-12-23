@@ -129,7 +129,7 @@ def candidates(store, now, local, engine):
         yield rank,due or -age,key,token,f'• {label}: {text[:130]} [{key}]'
 
 
-def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,radar=None,prove=None,left=lambda:100):
+def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,radar=None,prove=None,draft=None,left=lambda:100):
     """`left` tells the seconds until this run loses its permission to deliver."""
     if engine not in ('pulse','brief'):raise ValueError('engine')
     clock=clock or (lambda: now)
@@ -166,13 +166,23 @@ def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,
     if engine=='pulse' and not broken:
         day,asks=questions(store,now)
         # Not in quiet hours: it could not be sent, and it would look again every five minutes.
-        if asks and settings.values['evidence'] and not quiet_status(root,now):
+        quiet,files,ready=asks and quiet_status(root,now),{},''
+        if asks and settings.values['evidence'] and not quiet:
             files=extra(prove,store,[row for *_,row,_ in asks],now,live) or {}
             asks=[(token,with_file(text,row,step,files[row['id']]) if row['id'] in files else line,text,row,step)
                   for token,line,text,row,step in asks]
+        if asks and settings.values['drafts'] and not quiet:
+            # One at a time, for what has waited longest and nothing shows done. Each matter gets one.
+            for _,_,text,row,step in asks:
+                file=files.get(row['id']) or dict(looked={},verdict='unknown',cite=None)
+                kept=store.files(row['id'])
+                if step.last or file.get('pending') or follow.proved(row,kept) or follow.drafted(kept) is not None:continue
+                written=extra(draft,store,row,file,now,live)
+                if written:ready=f'\n\nTe preparé un borrador para «{text[:130]}»:\n\n{written}\n\nNo se lo envié a nadie. Lo guardo en /initiative borrador.'
+                break
         if asks:
             heading='Seguimiento · '+(asks[0][2][:60] if len(asks)==1 else f'{len(asks)} pendientes')
-            body=heading+'\n\n'+'\n'.join(line for _,line,*_ in asks)+'\n\nEscribe /initiative para responder, o dímelo en el chat.'
+            body=heading+'\n\n'+'\n'.join(line for _,line,*_ in asks)+ready+'\n\nEscribe /initiative para responder, o dímelo en el chat.'
             keys=[day,*(token for token,*_ in asks)]
             sid='initiative-'+identity(f'{owner}:follow:{keys}')
             def open_hours():return live() and 10<=datetime.fromtimestamp(clock(),ZONE).hour<20 and not quiet_status(root,clock())

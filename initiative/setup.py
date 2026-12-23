@@ -27,7 +27,7 @@ MAIN = 'initiative_private.py'
 RUNTIME = dict(
     initiative='__init__ daily desktop files follow mailbox secret_text settings timebase',
     ops='__init__ adaptive_memory coordination daily_control daily_health daily_intent daily_legacy daily_pulse daily_radar '
-        'daily_radar_readers daily_worker desktop_context desktop_pilot evidence owner_routes owner_runtime private_tick review_lane')
+        'daily_radar_readers daily_worker desktop_context desktop_pilot drafts evidence owner_routes owner_runtime private_tick review_lane')
 JOBS = dict(
     conversations=(MAIN, 'every 15m', 'Initiative · Conversations', False),
     pulse=('initiative_pulse.py', 'every 5m', 'Initiative · Pulse', True),
@@ -245,7 +245,7 @@ def report(home, cron):
     lines = ['Paused. Run: hermes initiative resume' if os.path.lexists(root/'stop') else 'Active.',
              f"Time zone: {values['timezone']}", f"Model: {values['model'] or 'none; no chat text is sent to a model'}",
              f"Follow-ups: {'on' if values['followups'] else 'off'}",
-             f"Evidence: {', '.join(values['evidence']) or 'none'}"]
+             f"Evidence: {', '.join(values['evidence']) or 'none'}", f"Drafts: {'on' if values['drafts'] else 'off'}"]
     if not current_code(root):
         lines.append('The routines run older code than the plugin. Run: hermes initiative setup')
     for name, (_, schedule, _, _) in JOBS.items():
@@ -288,6 +288,7 @@ def arguments(parser):
     p.add_argument('--provider', help='the Hermes provider of that model; "openai-codex" by default')
     p.add_argument('--evidence', action='append', choices=(*settings.EVIDENCE, 'none'),
                    help='look here, before asking, whether something is already done; repeat for more. It sends what it finds to the model')
+    p.add_argument('--drafts', choices=('on', 'off'), help='write a first version of what a pending matter needs; it is never sent. Off by default')
     actions.add_parser('check-mail', help='try the mail settings; shows only how many messages it can see')
     actions.add_parser('status', help='what is installed and when it last ran')
     actions.add_parser('pause', help='stop delivering; nothing is lost')
@@ -308,6 +309,8 @@ def main(home, args, cron, say=print):
                 mailbox.config(root)
         if args.provider:
             picked['provider'] = args.provider
+        if args.drafts:
+            picked['drafts'] = args.drafts == 'on'
         if args.followups:
             picked['followups'] = args.followups == 'on'
         if args.vault:
@@ -315,7 +318,7 @@ def main(home, args, cron, say=print):
         if args.model:
             picked['model'] = None if args.model == 'none' else args.model
             if args.model == 'none':
-                picked['evidence'] = []  # it goes to the model, so it ends with it
+                picked.update(evidence=[], drafts=False)  # both go to the model, so they end with it
         if 'timezone' not in picked and not (root/'settings.json').exists():
             picked['timezone'] = zone()
             if not picked['timezone']:

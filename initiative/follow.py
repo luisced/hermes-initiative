@@ -83,6 +83,11 @@ def proved(row, files):
     return cite if cite and cite['ref'] not in (row.get('rejected') or ()) else None
 
 
+def drafted(files):
+    """The last draft kept for this matter: None when it was never tried, '' when it needs none."""
+    return next((file['draft'] for file in files if file.get('draft') is not None), None)
+
+
 def question(row, step, cite=None):
     third = row.get('actor') == 'third'
     if cite:
@@ -137,6 +142,8 @@ def explain(row, history, receipts, now, files=()):
             verdict = ('encontré que '+shown(cite)+(', pero me dijiste que no era eso' if cite['ref'] in (row.get('rejected') or ()) else '')
                        if cite else 'encontré algo que podría tener que ver, pero no pude comprobarlo' if file.get('pending') else 'nada mostró que ya estuviera')
             lines.append(f"Busqué el {when(file['at'])} en {looked}: {verdict}.")
+    if drafted(files):
+        lines.append('Tienes un borrador: /initiative borrador '+row['id']+'.')
     step = plan(row, receipts, now)
     if row.get('due'):
         lines.append('Próximo aviso: '+when(row['due'])+'.')
