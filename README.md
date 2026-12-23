@@ -1,14 +1,39 @@
+<p align="center"><img src="docs/media/banner.png" alt="Initiative: an engraved foot in the winged sandal of Hermes, taking its first step" width="100%"></p>
+
 # Initiative
 
-A [Hermes Agent](https://hermes-agent.nousresearch.com/docs/) plugin that keeps track of your goals, promises and
-reminders in a private journal on your machine, and tells you on time in your Hermes Inbox.
+**Your Hermes agent remembers what you said you would do, and asks until it is done.**
 
-**It understands and writes Spanish.** The tools accept text in any language, but reading requests from chat and
-every notice are in Spanish. [Resumen en español](#en-español).
+It keeps your goals, promises and reminders in a private journal on your machine and tells you on time in your Hermes Inbox.
+
+[![Tests](https://github.com/luisced/hermes-initiative/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/luisced/hermes-initiative/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0000F2)](LICENSE)
+[![Hermes 1.0.6 or later](https://img.shields.io/badge/Hermes-%E2%89%A5%201.0.6-0000F2)](#install)
+
+```sh
+hermes plugins install luisced/hermes-initiative --enable
+hermes initiative setup --timezone America/Mexico_City
+```
+
+**It understands and writes Spanish.** The tools accept text in any language, but reading requests from chat and every notice are in
+Spanish. [Resumen en español](#en-español).
 
 > [!WARNING]
-> Early software, first public release. Only tested on Linux with Hermes Agent 1.0.6. It relies on some Hermes
-> internals, so a Hermes update can break it.
+> Early software. Installing and delivering have only been checked on Linux, with Hermes Agent 1.0.6. It relies on some Hermes internals,
+> so a Hermes update can break it. This is an independent project, not made or endorsed by Nous Research.
+
+## Try it
+
+After [installing](#install) and restarting the Hermes gateway, in a private chat:
+
+1. Write «Recuérdame en 20 minutos estirar las piernas».
+2. Send `/initiative`. It is in the list, with buttons to close or postpone it. If the assistant did not save it itself, it can take up
+   to 15 minutes to appear.
+3. When the time comes, the reminder arrives in your Inbox. Reminders are checked every five minutes, so it can be a little late.
+4. Three hours later, if it is still open and it is between 10:00 and 20:00, Initiative asks whether you did it.
+
+**Contents:** [What it does](#what-it-does) · [Install](#install) · [Options](#options) · [Your data](#your-data) ·
+[What it runs](#what-it-runs) · [Known limits](#known-limits) · [Contributing](#contributing) · [En español](#en-español)
 
 ## What it does
 
@@ -42,13 +67,8 @@ the buttons in `/initiative`, or tell the assistant. Series, goals and requests 
 
 ## Install
 
-```sh
-hermes plugins install luisced/hermes-initiative --enable
-hermes initiative setup --timezone America/Mexico_City
-```
-
-Then restart the Hermes gateway. It needs Linux or macOS, the `default` profile and `plugins.isolation: in_process`
-(the Hermes default).
+Run the two commands at the top, with your own time zone, and restart the Hermes gateway. It needs Hermes 1.0.6 or later,
+Linux or macOS, the `default` profile and `plugins.isolation: in_process` (the Hermes default).
 
 Run `setup` again after every plugin update, including automatic ones: the routines use their own copy of the code,
 checked before each run. `status` tells you when that copy is behind.
@@ -137,6 +157,17 @@ month that you did not mention is thrown away, but names and reasons cannot be c
 - Messages that look like they hold a password or key are refused. This is a filter, not a guarantee: do not type
   secrets in chat.
 
+## What it runs
+
+- **Three scheduled jobs**, created by `setup`: Conversations every 15 minutes, Pulse every 5 and the Brief at 08:00. They are scripts,
+  not agent turns, and call a model only with `--model`.
+- **Three launchers** in `~/.hermes/scripts/`, and a private copy of the code next to the journal.
+- **Reads outside its own folder:** your private chats in Hermes, the notes folder you name, and Hyperactive's history if it is there.
+- **Commands:** the Composio CLI, only for the calendar, and the `password_command` you write in `mail.json`.
+- **Network:** Hindsight, Google Calendar, your mail server and your model provider, each only if it is set up.
+
+It never writes to anyone but you, and it does not update itself.
+
 ## Known limits
 
 - Some hours are misread. «Mañana a las 08:00 comprar boletos para ir al cine en la noche» is saved for 20:00. Check the
@@ -144,16 +175,12 @@ month that you did not mention is thrown away, but names and reasons cannot be c
 - The Brief is often empty.
 - If every routine fails, nothing reaches your Inbox to say so. `hermes initiative status` shows it.
 - It does not close anything by itself. Without `--evidence` it cannot see that you already did something: it asks.
+- With `--evidence chats`, a password sent in pieces, with other messages in between, can get past the filter and reach your model.
 
-## Development
+## Contributing
 
-```sh
-python -m unittest discover -s tests -t .
-```
-
-Tests use a disposable home. Those that need Hermes are skipped unless you run them with Hermes' own Python.
-GitHub runs them on Linux and macOS for every pull request, without Hermes.
-`initiative/` holds the journal, tools and setup; `ops/` holds the scheduled routines.
+Issues and pull requests are welcome, in English or Spanish. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for
+privacy problems. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 Ideas came from Hyperactive and Hermes Proactive Radar; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Licensed under [MIT](LICENSE).
@@ -164,5 +191,5 @@ Initiative guarda tus metas, promesas y recordatorios en un diario privado en tu
 de Hermes. Pídelo hablando normal: «Recuérdame mañana a las 9 pagar la luz». Con `/initiative` ves lo pendiente y lo
 cierras o pospones con un botón.
 
-Se instala con los dos comandos de [Install](#install); después reinicia el gateway de Hermes. Si no eliges un modelo,
+Se instala con los dos comandos del principio; después reinicia el gateway de Hermes. Si no eliges un modelo,
 las rutinas no mandan texto de tus chats a ninguno. Todavía confunde algunas horas, así que revisa las primeras.
