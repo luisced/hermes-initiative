@@ -9,6 +9,7 @@ import time
 from initiative import settings
 from initiative.daily import identity
 from ops.daily_intent import ZONE
+from ops.daily_worker import quiet_window
 
 Routine = namedtuple('Routine', 'job label every optional', defaults=(False,))
 # `more` holds the tokens of everything else the same line tells.
@@ -34,7 +35,7 @@ LARGE = 4 << 20     # the scheduler's list of jobs
 def problems(home, root, now, budget=4):
     """What stopped, each with a token that stays the same during one incident. Never longer than its seconds."""
     out, end = [], time.monotonic()+min(4, budget)
-    for part in (_schedule, _brief_receipt, _mail_queue, _radar_sources):
+    for part in (_quiet_hours, _schedule, _brief_receipt, _mail_queue, _radar_sources):
         if time.monotonic() >= end:
             break
         try:
@@ -167,6 +168,15 @@ def _radar_sources(home, root, now, end):
     # One bad morning is the network. Three are a connection that needs him.
     return [Problem('radar-'+name, f"health:radar-{name}:{row['since']}", f'Radar: llevo tres días {RADAR[name]}.')
             for name, row in record(path).items() if name in RADAR and len(row['days']) >= 3]
+
+
+def _quiet_hours(home, root, now, end):
+    try:
+        quiet_window(root)
+    except ValueError:
+        changed = int((root/'quiet-hours').lstat().st_mtime)
+        return [Problem('quiet', f'health:quiet:{changed}', 'Horas de silencio: no las entiendo y no las aplico. El formato es 22:00-07:00.')]
+    return []
 
 
 def _mail_queue(home, root, now, end):

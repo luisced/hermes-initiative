@@ -1,7 +1,8 @@
 """Local engines. Host holds the daily lock and supplies owner validation and private post."""
 from datetime import datetime
+import re
 from initiative.daily import Store, identity
-from ops.daily_intent import ZONE
+from ops.daily_intent import ZONE, fold
 from ops.daily_worker import cycle, quiet_status
 from ops.daily_health import note
 from ops.daily_control import clean
@@ -10,6 +11,62 @@ LABELS={'goal':'Meta sin avances','commitment':'Compromiso','promise':'Promesa d
         'decision':'Revisión','review':'Revisión','card':'Por decidir','reminder':'Recordatorio',
         'checkin':'Seguimiento'}
 RESERVE=20  # seconds kept to deliver
+ANSWER=1800  # what the owner has to answer in the chat before the Inbox asks again
+SHOWN=5
+# «Avísame cuando termine» is an errand for the assistant, not a reminder that lacks its hour.
+ERRAND=re.compile(r'\bavisame (?:cuando|si|en cuanto|apenas|al)\b')
+
+
+def notices(store,now,again=False):
+    """Reminders that would be lost in silence, as (token, line): without a time, or whose delivery nobody confirmed.
+
+    Each is told once. `again` also gives those whose own notice was not confirmed, for one last try.
+    """
+    rows=store.items()
+    with store.db() as db:
+        told=dict(db.execute("SELECT sid,status FROM receipts WHERE sid LIKE 'notice:%'"))
+    for x in rows:
+        if x.get('delivery_owner'):continue
+        missed=x.get('missed') or (x.get('last_due') if x['state']=='uncertain' else None)
+        if x['state']=='clarify' and x['kind']=='reminder':
+            if ERRAND.search(fold(x['text'])):continue
+            if x.get('asked'):
+                made=x.get('created',0)
+                if now-made<ANSWER or any(y['kind']=='reminder' and y['state']!='clarify' and y.get('source')==x.get('source')
+                                          and y.get('created',0)>made for y in rows):continue
+            token,label,after=f"notice:when:{x['id']}",'No entendí cuándo',''
+        elif missed and (x['state']=='uncertain' or x['state']=='open' and x.get('repeat')):
+            token=f"notice:missed:{x['id']}:{int(missed)}"
+            label='No pude confirmar que te llegara, '+datetime.fromtimestamp(missed,ZONE).strftime('%d/%m %H:%M')
+            after=' Los siguientes siguen en pie.' if x['state']=='open' else ''
+        else:continue
+        if token in told:
+            if not again or told[token]=='filed' or token+':again' in told:continue
+            token+=':again'
+        try:text='«'+clean(x['text'])[:130]+'»'
+        except ValueError:text='un recordatorio que no puedo mostrar aquí'
+        yield token,f"• {label}: {text}.{after} [{x['id']}]"
+
+
+def listed(lines):
+    out=lines[:SHOWN]
+    if len(lines)>SHOWN:out.append(f'• Y {len(lines)-SHOWN} más.')
+    return out+['Escribe /initiative para ponerles hora o cerrarlos.']
+
+
+def deliver(store,sid,body,keys,eligible,post,now):
+    """Reserve every key, file once, and write down whether it was confirmed."""
+    if not eligible():return 'paused'
+    with store.db() as db:
+        if any(db.execute('SELECT 1 FROM receipts WHERE sid=?',(k,)).fetchone() for k in keys):return 'idle'
+        db.executemany('INSERT INTO receipts VALUES(?,?,?)',[(k,'reserved',now) for k in keys])
+    if not eligible():
+        with store.db() as db:db.executemany("DELETE FROM receipts WHERE sid=? AND status='reserved'",[(k,) for k in keys])
+        return 'paused'
+    status='filed' if post(sid,body,eligible) else 'unknown'
+    with store.db() as db:
+        db.executemany('UPDATE receipts SET status=? WHERE sid=?',[(status,k) for k in keys])
+    return status
 
 
 def candidates(store, now, local, engine):
@@ -58,6 +115,13 @@ def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,
         if legacy:legacy.sync(Store(root,owner),now)
         result=cycle(root,owner,[],now,post,live,clock=clock,claim=legacy and legacy.claim)
         if result:return result
+        store=Store(root,owner)
+        lost=list(notices(store,now))
+        if lost:
+            keys=[token for token,_ in lost]
+            sid='initiative-'+identity(f'{owner}:notice:{keys}')
+            body='Recordatorios que necesitan algo de ti\n\n'+'\n'.join(listed([line for _,line in lost]))
+            return deliver(store,sid,body,[sid,*keys],lambda:live() and not quiet_status(root,clock()),post,now)
         if not 10<=local.hour<20:return 'idle'
     else:
         status=quiet_status(root,now)
@@ -76,14 +140,15 @@ def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,
     # A broken routine goes on its own: it must not use up the one highlight of the day.
     picks=[] if broken and engine=='pulse' else sorted(candidates(store,now,local,engine))[:take]
     found=extra(radar,store,now,live,min(24,left()-RESERVE)) if engine=='brief' else None
-    if not picks and not broken and not (found and found.lines):return 'idle'
-    keys=[t for t in dict.fromkeys(t for p in broken for t in (p.token,*p.more)) if not known(t)]+[p[-2] for p in picks]
+    lost=list(notices(store,now,again=True)) if engine=='brief' else []
+    if not picks and not broken and not lost and not (found and found.lines):return 'idle'
+    keys=[t for t in dict.fromkeys(t for p in broken for t in (p.token,*p.more)) if not known(t)]+[p[-2] for p in picks]+[token for token,_ in lost]
     if engine=='brief':heading='Tu día · '+local.strftime('%d/%m')
     else:heading='Algo dejó de funcionar' if broken else 'Seguimiento pendiente'
     sid='initiative-'+identity(f'{owner}:health:{keys}') if broken and engine=='pulse' else today
-    body=heading+'\n\n'+'\n'.join(['• '+p.text for p in broken]+[p[-1] for p in picks])
+    body=heading+'\n\n'+'\n'.join(['• '+p.text for p in broken]+[p[-1] for p in picks]+(listed([line for _,line in lost]) if lost else []))
     if found and found.lines:
-        body+='\n'*(1+bool(picks or broken))*bool(picks or broken)+'\n'.join(found.lines)
+        body+='\n\n'*bool(picks or broken or lost)+'\n'.join(found.lines)
     keys.insert(0,sid)
     def eligible():
         if not live():return False
@@ -91,17 +156,8 @@ def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,
         wall=datetime.fromtimestamp(at,ZONE)
         window = 8<=wall.hour<12 if engine=='brief' else 10<=wall.hour<20
         return window and wall.date()==local.date() and not quiet_status(root,at)
-    if not eligible():return 'paused'
-    with store.db() as db:
-        if any(db.execute('SELECT 1 FROM receipts WHERE sid=?',(k,)).fetchone() for k in keys):return 'idle'
-        db.executemany('INSERT INTO receipts VALUES(?,?,?)',[(k,'reserved',now) for k in keys])
-    if not eligible():
-        with store.db() as db:db.executemany("DELETE FROM receipts WHERE sid=? AND status='reserved'",[(k,) for k in keys])
-        return 'paused'
-    ok=post(sid,body,eligible)
-    status='filed' if ok else 'unknown'
-    with store.db() as db:
-        db.executemany('UPDATE receipts SET status=? WHERE sid=?',[(status,k) for k in keys])
+    status=deliver(store,sid,body,keys,eligible,post,now)
+    if status=='filed' and found:
         # Unconfirmed, today is not sent again, but tomorrow Radar tells it.
-        if ok and found:db.executemany("INSERT OR REPLACE INTO receipts VALUES(?,'filed',?)",[(k,now) for k in found.keys])
+        with store.db() as db:db.executemany("INSERT OR REPLACE INTO receipts VALUES(?,'filed',?)",[(k,now) for k in found.keys])
     return status

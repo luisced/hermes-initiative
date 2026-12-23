@@ -23,7 +23,12 @@ every notice are in Spanish. [Resumen en español](#en-español).
 It works in private chats from Hermes Desktop, the iOS app and the web app. **It does not work in the terminal**, in groups or
 in messaging apps.
 
-A message whose delivery cannot be confirmed is never sent again on its own: you may miss one, but not get it twice.
+A message whose delivery cannot be confirmed is never sent again on its own. Instead, a separate notice in your Inbox names
+the reminder once, and `/initiative` marks it. A repeating reminder goes on with its next date.
+
+When a reminder has no hour Initiative can understand, your Inbox says so, and `/initiative` lets you give it one. If the
+assistant already asked you in the chat, that notice waits half an hour. Requests such as «avísame cuando termine…» are left to
+the assistant and are not reported.
 
 ## Install
 

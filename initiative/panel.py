@@ -26,7 +26,11 @@ def _when(due):
 
 def _label(row):
     text = row['text'] if len(row['text']) <= 60 else row['text'][:59]+'…'
-    return text+(' · '+_when(row['due']) if row.get('due') else '')
+    if row.get('due'):
+        return text+' · '+_when(row['due'])
+    if row['state'] == 'uncertain':
+        return text+' · entrega sin confirmar'
+    return text+' · falta la hora'*(row['state'] == 'clarify' and row['kind'] == 'reminder')
 
 
 def _labels(rows):

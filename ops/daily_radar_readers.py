@@ -121,7 +121,8 @@ class Readers:
             receive.close()
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
+                # No group yet, or, on macOS, one where only the finished reader is left.
                 process.kill() if process.is_alive() else None
             process.join()
             process.close()
