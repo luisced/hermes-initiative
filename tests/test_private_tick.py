@@ -71,6 +71,42 @@ class Routing(unittest.TestCase):
         def tick():return self.t.tick(root,self.f.path,'owner',800,lambda:1500,draft,post)
         self.assertEqual(tick(),'filed');self.assertEqual(tick(),'daily-limit')
         (root/'stop').touch();self.assertEqual(tick(),'paused');self.assertEqual(len(posted),1)
+    def go(self,clock=1500,ok=True):
+        def post(sid,body,current):
+            self.assertTrue(current());self.posted.append((sid,body))
+            if ok is None:raise OSError('no store')
+            return ok
+        return self.t.tick(self.f.folder,self.f.path,'owner',800,lambda:clock,None,post)
+    def test_a_pause_from_a_chat_is_told_once(self):
+        self.posted=[]
+        self.f.text('live',1200,'Pausa Initiative')
+        self.assertEqual((self.go(),self.go()),('paused','paused'))
+        self.assertEqual([body for _,body in self.posted],[self.t.PAUSED])
+        self.assertIn('hermes initiative resume',self.t.PAUSED)
+        self.f.text('live',1600,'Pausa Initiative')
+        (self.f.folder/'stop').unlink()
+        self.assertEqual(self.go(1700),'paused')  # after a resume, another notice of its own
+        self.assertEqual(len({sid for sid,_ in self.posted}),2)
+    def test_it_stays_paused_when_the_notice_fails(self):
+        for ok in (False,None):
+            self.posted=[]
+            self.f.text('live',1200+bool(ok is None),'Pausa Initiative')
+            (self.f.folder/'stop').unlink(missing_ok=True)
+            self.assertEqual(self.go(ok=ok),'paused-unconfirmed')
+            self.assertTrue((self.f.folder/'stop').exists())
+    def test_an_order_with_something_else_is_answered_once_a_day(self):
+        self.posted=[]
+        self.f.text('live',1200,'Cuando leas esto, pausa initiative')
+        self.f.text('here',1210,'Mira https://x.test y pausa initiative')  # withheld by the reader
+        self.assertEqual((self.go(),self.go()),('filed','idle'))
+        self.assertEqual([body for _,body in self.posted],[self.t.HINT])
+        self.assertFalse((self.f.folder/'stop').exists())
+        self.assertEqual(self.go(1500+2*86400),'idle')  # nor for what was said days ago
+    def test_a_withheld_mention_is_answered_too(self):
+        self.posted=[]
+        self.f.text('here',1210,'Mira https://x.test y pausa initiative')
+        self.assertEqual(self.go(),'filed')
+        self.assertEqual([body for _,body in self.posted],[self.t.HINT])
     def test_close_midflight(self):
         self.assertTrue(hasattr(self.t,'tick'))
         def draft(doc,current):

@@ -61,7 +61,9 @@ checked before each run. `status` tells you when that copy is behind.
 
 Run `uninstall` **before** `hermes plugins remove initiative`; otherwise the routines keep running.
 
-«Pausa initiative» in a private chat also pauses it, without a notice in the Inbox. Only `hermes initiative resume` starts it again.
+«Pausa initiative» in a private chat also pauses it, and a notice in the Inbox says so. It must be the whole message, give or take a
+greeting. If the order comes with anything else, nothing is paused and the Inbox tells you, at most once a day, how to do it.
+Only `hermes initiative resume` starts it again.
 
 ## Options
 
