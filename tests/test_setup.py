@@ -256,6 +256,15 @@ class Setup(unittest.TestCase):
                               env=dict(PATH=os.defpath, HOME=str(self.home.parent), HERMES_HOME=str(self.home)))
         self.assertEqual((done.stdout.split(), done.returncode), (['Asia/Tokyo', '3'], 0), done.stderr[-500:])
 
+    def test_follow_ups_are_on_until_turned_off_and_stay_so(self):
+        self.run_('setup', '--timezone', 'Asia/Tokyo')
+        self.assertTrue(settings.load(self.home)['followups'])
+        self.run_('setup', '--followups', 'off')
+        self.run_('setup')
+        self.assertFalse(settings.load(self.home)['followups'])
+        self.run_('setup', '--followups', 'on')
+        self.assertTrue(settings.load(self.home)['followups'])
+
     def test_every_module_a_routine_imports_is_installed(self):
         import ast
         for folder, names in setup.RUNTIME.items():

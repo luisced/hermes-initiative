@@ -454,7 +454,7 @@ def register(ctx, *, home=None, owner=None, bound=_bound, clock=time.time, priva
         return panel.run(text)
 
     ctx.register_command('initiative', command, description='Pendientes de Initiative: responder, cerrar o posponer con un toque',
-                         args_hint='[nombre | sugerencias]')
+                         args_hint='[nombre | sugerencias | próximo | por qué [nombre]]')
 
     from . import goals_prompt
     ctx.register_system_prompt_section(

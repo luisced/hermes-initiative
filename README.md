@@ -17,6 +17,9 @@ every notice are in Spanish. [Resumen en español](#en-español).
   «le prometí…» or «me deben…», without asking first. See and close them with `/initiative`.
 - **Goals, promises and decisions** are kept with their history, and shown to the assistant in your own chats.
 - **`/initiative`** lists what is pending, with buttons to close or postpone.
+- **It follows up until you close it.** After a reminder or a dated promise, it asks whether it is done: three hours later, a day
+  after that and three days after that. What others owe you gets more time. If you never answer, the third question is the last.
+- **`/initiative próximo`** shows what comes next and what waits for you; **`/initiative por qué`** explains a notice.
 - **A Brief at 08:00** covers goals that have stalled and, if you connect them, related notes and calendar events. It
   stays silent when there is nothing to say.
 
@@ -29,6 +32,9 @@ the reminder once, and `/initiative` marks it. A repeating reminder goes on with
 When a reminder has no hour Initiative can understand, your Inbox says so, and `/initiative` lets you give it one. If the
 assistant already asked you in the chat, that notice waits half an hour. Requests such as «avísame cuando termine…» are left to
 the assistant and are not reported.
+
+Questions come between 10:00 and 20:00, in at most three messages a day of up to three matters each. They need no model. Answer with
+the buttons in `/initiative`, or tell the assistant. Series, goals and requests more than a week old are not asked about.
 
 ## Install
 
@@ -63,6 +69,7 @@ All of them belong to `hermes initiative setup`, and are kept until you change t
 | `--assistant` | `hermes` | The name you call your assistant by |
 | `--vault` | none | Folder of Markdown notes the Brief may read; `none` disconnects it |
 | `--meetings` | none | Folder of meeting notes inside the vault; repeat for more, `none` for no folder |
+| `--followups` | `on` | Ask whether reminders and promises are done; `off` only reminds |
 | `--model` | none | See below |
 
 Meeting notes are named `2027-01-08 - Title.md`, and only what sits between `<!-- notes:generated:start -->` and
@@ -98,7 +105,7 @@ commitments you did not ask to save and to draft small pieces of work. No other 
   hour the first times you use it.
 - The Brief is often empty.
 - If every routine fails, nothing reaches your Inbox to say so. `hermes initiative status` shows it.
-- It does not close goals by itself.
+- It does not close anything by itself, and it cannot see that you already did something: it asks.
 
 ## Development
 

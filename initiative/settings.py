@@ -15,10 +15,11 @@ DEFAULTS = dict(
     vault=None,             # folder of Markdown notes the Brief may read
     meetings=[],            # folders of meeting notes, relative to the vault
     common_words=[],        # names in too many titles to tell a goal apart
+    followups=True,         # ask whether reminders and promises are done
     jobs={},                # routine -> id in Hermes cron
     mail_queue=None)        # optional queue of another plugin, relative to the Hermes home
 SHAPES = dict(timezone=str, assistant=str, model=(str, type(None)), vault=(str, type(None)), meetings=list,
-              common_words=list, jobs=dict, mail_queue=(str, type(None)))
+              common_words=list, followups=bool, jobs=dict, mail_queue=(str, type(None)))
 
 
 def hermes_home():

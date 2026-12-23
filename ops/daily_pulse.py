@@ -1,6 +1,7 @@
 """Local engines. Host holds the daily lock and supplies owner validation and private post."""
 from datetime import datetime
 import re
+from initiative import follow, settings
 from initiative.daily import Store, identity
 from ops.daily_intent import ZONE, fold
 from ops.daily_worker import cycle, quiet_status
@@ -69,8 +70,23 @@ def deliver(store,sid,body,keys,eligible,post,now):
     return status
 
 
+def questions(store,now):
+    """The matters to ask about now, as (token, line, text), the longest waiting first. Empty while there is no room."""
+    receipts=store.receipts()
+    day=settings.values['followups'] and follow.room(receipts,now)
+    out=[]
+    for x in store.items() if day else ():
+        step=follow.plan(x,receipts,now)
+        if not step or not step.at or step.at>now:continue
+        try:text=clean(x['text'])
+        except ValueError:continue
+        out.append((step.at,step.token,f"• «{text[:130]}»: {follow.question(x,step)} ({step.why}) [{x['id']}]",text))
+    return day,[found[1:] for found in sorted(out)[:follow.TOGETHER]]
+
+
 def candidates(store, now, local, engine):
     rows=store.items()
+    receipts=store.receipts()
     touched={}
     with store.db() as db:
         for key,stamp in db.execute('SELECT id,max(at) FROM journal WHERE version>1 GROUP BY id'):
@@ -87,6 +103,8 @@ def candidates(store, now, local, engine):
         age=now-max(touched.get(key,0),x.get('created',now))
         token='highlight:'+key+':'+str(x['version'])
         if token in used:continue
+        # Once it is asked about, or he said not yet, it is not named again as something new.
+        if x.get('check') or any(sid.startswith('follow:'+key+':') for sid in receipts):continue
         if due is not None:
             if engine!='brief' or due<=now or datetime.fromtimestamp(due,ZONE).date()!=local.date():continue
             # A scheduled reminder is delivered by Pulse, not echoed by Brief.
@@ -137,6 +155,16 @@ def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,
         except Exception as error:note(root,now,'_extra',error)
     broken=[p for p in extra(health,now,left()-RESERVE) or () if p.name!=engine and not all(map(known,(p.token,*p.more)))]
     take=5 if engine=='brief' else 1
+    if engine=='pulse' and not broken:
+        day,asks=questions(store,now)
+        if asks:
+            heading='Seguimiento · '+(asks[0][2][:60] if len(asks)==1 else f'{len(asks)} pendientes')
+            body=heading+'\n\n'+'\n'.join(line for _,line,_ in asks)+'\n\nEscribe /initiative para responder, o dímelo en el chat.'
+            keys=[day,*(token for token,_,_ in asks)]
+            sid='initiative-'+identity(f'{owner}:follow:{keys}')
+            def open_hours():return live() and 10<=datetime.fromtimestamp(clock(),ZONE).hour<20 and not quiet_status(root,clock())
+            return deliver(store,sid,body,[sid,*keys],open_hours,post,now)
+        if any(k.startswith(f'followday:{local.date()}:') for k in store.receipts()):return 'idle'  # enough said today
     # A broken routine goes on its own: it must not use up the one highlight of the day.
     picks=[] if broken and engine=='pulse' else sorted(candidates(store,now,local,engine))[:take]
     found=extra(radar,store,now,live,min(24,left()-RESERVE)) if engine=='brief' else None

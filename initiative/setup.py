@@ -24,7 +24,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 MAIN = 'initiative_private.py'
 # Setup, the panel and the tools live in the plugin; the routines never need them.
 RUNTIME = dict(
-    initiative='__init__ daily desktop files secret_text settings timebase',
+    initiative='__init__ daily desktop files follow secret_text settings timebase',
     ops='__init__ adaptive_memory coordination daily_control daily_health daily_intent daily_legacy daily_pulse daily_radar '
         'daily_radar_readers daily_worker desktop_context desktop_pilot owner_routes owner_runtime private_tick review_lane')
 JOBS = dict(
@@ -242,7 +242,8 @@ def report(home, cron):
         return ['The routines are not installed; your journal is kept. Run: hermes initiative setup']
     jobs = {j['id']: j for j in cron.list_jobs(include_disabled=True)}
     lines = ['Paused. Run: hermes initiative resume' if os.path.lexists(root/'stop') else 'Active.',
-             f"Time zone: {values['timezone']}", f"Model: {values['model'] or 'none; no chat text is sent to a model'}"]
+             f"Time zone: {values['timezone']}", f"Model: {values['model'] or 'none; no chat text is sent to a model'}",
+             f"Follow-ups: {'on' if values['followups'] else 'off'}"]
     if not current_code(root):
         lines.append('The routines run older code than the plugin. Run: hermes initiative setup')
     for name, (_, schedule, _, _) in JOBS.items():
@@ -280,6 +281,7 @@ def arguments(parser):
     p.add_argument('--assistant', help='the name you call the assistant by; "hermes" by default')
     p.add_argument('--vault', help='folder of Markdown notes the Brief may read; "none" disconnects it')
     p.add_argument('--meetings', action='append', help='folder of meeting notes inside the vault; repeat for more, "none" for no folder')
+    p.add_argument('--followups', choices=('on', 'off'), help='ask whether reminders and promises are done; on by default')
     p.add_argument('--model', help='let Conversations send recent private chat text to this openai-codex model; "none" turns it off')
     actions.add_parser('status', help='what is installed and when it last ran')
     actions.add_parser('pause', help='stop delivering; nothing is lost')
@@ -294,6 +296,8 @@ def main(home, args, cron, say=print):
         picked = {k: getattr(args, k) for k in ('timezone', 'assistant', 'meetings') if getattr(args, k)}
         if picked.get('meetings') == ['none']:
             picked['meetings'] = []
+        if args.followups:
+            picked['followups'] = args.followups == 'on'
         if args.vault:
             picked['vault'] = None if args.vault == 'none' else str(Path(args.vault).expanduser().resolve())
         if args.model:

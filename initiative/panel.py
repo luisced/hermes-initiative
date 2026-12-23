@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import time
 
+from . import follow, settings
 from .daily import Store, identity
 from .private_tools import OPEN, ROOT, WAIT, ZONE, words
 from .timebase import worker_lock
@@ -49,7 +50,12 @@ class Panel:
             if closed:
                 return closed
             store = Store(self.root, self.owner) if (self.root/'daily.sqlite').exists() else None
-            return self.browse(store, words(text or ''))
+            said = words(text or '')
+            if store and said == ['proximo']:
+                return follow.agenda(self.mine(store), store.receipts(), self.clock())
+            if store and said[:2] == ['por', 'que']:
+                return self.why(store, said[2:])
+            return self.browse(store, said)
         except BlockingIOError:
             return 'Initiative está ocupado; inténtalo en un momento.'
         except (OSError, sqlite3.Error, ValueError):
@@ -59,6 +65,25 @@ class Panel:
         if not all(os.path.lexists(self.root/part) for part in ('enabled', 'daily-start', 'lock')):
             return 'Initiative no está disponible ahora.'
         return 'Initiative está en pausa.' if os.path.lexists(self.root/'stop') else None
+
+    @staticmethod
+    def mine(store):
+        return [x for x in store.items() if x['state'] in OPEN+('held', 'uncertain') and not x.get('delivery_owner')]
+
+    def why(self, store, said):
+        """The matter it names, or the last one that was brought up."""
+        receipts, found = store.receipts(), []
+        for row in self.mine(store):
+            history = store.history(row['id'])
+            told = [at for sid, (_, at) in receipts.items() if sid.startswith(f"follow:{row['id']}:")]
+            told += [receipts[old['ref']][1] for old in history if old.get('ref') in receipts]
+            if row['id'] in said or said and set(said) <= set(words(row['text'])) or not said and told:
+                found.append((max(told, default=0), row, history))
+        if not found:
+            return 'No encontré nada pendiente con ese nombre.' if said else 'Todavía no te he avisado de nada que siga pendiente.'
+        _, row, history = max(found, key=lambda x: x[0])
+        text = follow.explain(row, history, receipts, self.clock())
+        return text+(f'\n\nHay {len(found)-1} más con ese nombre.' if said and len(found) > 1 else '')
 
     def browse(self, store, said):
         suggested = said[:1] == ['sugerencias']
@@ -95,8 +120,8 @@ class Panel:
         drop = ('Descartar', 'Descartado', dict(state='cancelled', due=None))
         if row['state'] == 'suggested':
             # What someone else owes waits for them; what the owner owes is the owner's to do.
-            follow = dict(kind='commitment', actor='third', state='waiting') if row['kind'] == 'waiting' else dict(state='open')
-            return [('Sí, seguirlo', 'Lo sigo', follow), drop]
+            keep = dict(kind='commitment', actor='third', state='waiting') if row['kind'] == 'waiting' else dict(state='open')
+            return [('Sí, seguirlo', 'Lo sigo', keep), drop]
         if row['kind'] == 'card' and row.get('options'):
             out = [(o+(' (recomendada)' if o == row.get('recommendation') else ''), 'Elegiste «'+o+'»',
                     dict(state='closed', answer=o, due=None)) for o in row['options']]
@@ -110,6 +135,13 @@ class Panel:
                     ('Dejar de repetir', 'Ya no se repite', dict(state='cancelled', due=None))]
         now = self.clock()
         tomorrow = (datetime.fromtimestamp(now, ZONE)+timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+        if follow.followed(row) and settings.values['followups']:
+            third = row.get('actor') == 'third'
+            again = follow.awake(now+(3 if third else 1)*follow.DAY)
+            return [('Ya se resolvió' if third else 'Ya quedó', 'Cerrado', dict(state='closed', due=None)),
+                    ('Todavía no', 'Te vuelvo a preguntar el '+_when(again), dict(check=again)),
+                    ('Recuérdamelo mañana', 'Te aviso el '+_when(tomorrow.timestamp()), dict(state='open', due=tomorrow.timestamp())),
+                    drop]
         return [('Hecho', 'Hecho', dict(state='closed', due=None)),
                 ('En una hora', 'Te aviso el '+_when(now+3600), dict(state='open', due=now+3600)),
                 ('Mañana', 'Te aviso el '+_when(tomorrow.timestamp()), dict(state='open', due=tomorrow.timestamp())), drop]

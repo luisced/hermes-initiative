@@ -72,5 +72,13 @@ class Store:
         with self.db() as db:
             return [json.loads(r[0]) for r in db.execute('SELECT data FROM journal WHERE (id,version) IN (SELECT id,max(version) FROM journal GROUP BY id) ORDER BY rowid')]
 
+    def receipts(self):
+        with self.db() as db:
+            return {sid: (status, at) for sid, status, at in db.execute('SELECT sid,status,at FROM receipts')}
+
+    def history(self, key):
+        with self.db() as db:
+            return [json.loads(r[0]) for r in db.execute('SELECT data FROM journal WHERE id=? ORDER BY version', (key,))]
+
     def list_open(self):
         return [x for x in self.items() if x['state'] in ('open','waiting','clarify')]
