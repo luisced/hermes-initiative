@@ -295,11 +295,18 @@ class PauseWords(unittest.TestCase):
             return paused([Entry('s', 10, text, 'k', '', 10)], 0)
         for text in ('Pausa initiative', 'para initiative', 'Hermes, para Initiative por favor', 'oye, para iniciativa',
                      'por favor desactiva initiative', 'Quiero que apagues eso: apaga initiative', 'stop initiative',
-                     'Hola, para initiative', 'Ya, para initiative', 'Ya me cansé, pausa initiative', 'pausa initiative hasta mañana', 'Detén Initiative.'):
+                     'Hola, para initiative', 'Ya, para initiative', 'Ya me cansé, pausa initiative', 'pausa initiative hasta mañana', 'Detén Initiative.',
+                     'Sí, pausa initiative', 'Si, pausa initiative', 'Sí quiero, pausa initiative', 'Si puedes, pausa initiative', 'Cuando puedas, pausa initiative',
+                     'Te lo digo en serio: pausa initiative', 'Te digo que sí: pausa initiative', 'Pausa initiative, ¿ok?', 'Pausa initiative, me voy de viaje',
+                     '¿Me oyes? Pausa initiative', 'Ya me cansé, para initiative', 'Para initiative, ya no quiero más avisos', 'No, para initiative, gracias',
+                     'Necesito un logo. Pausa initiative', '¡Para Initiative!', 'Hermes: para initiative', 'Hola\npausa initiative'):
             self.assertTrue(asked(text), text)
         for text in ('Dame ideas para iniciativa social', 'Un logo para initiative', 'para iniciativa social necesito ideas', '¿Cómo se pausa Initiative?',
                      '¿Qué pasa si digo pausa initiative?', '¿Qué pasa si digo: pausa initiative?', 'Para Initiative necesito un logo',
-                     'No sé qué hace pausa initiative'):
+                     'No sé qué hace pausa initiative', 'Necesito un logo, para Initiative.', 'Para Initiative, necesito un logo', 'Haz un logo: para initiative',
+                     'Si escribo: pausa initiative, ¿se borra algo?', '¿Si escribo: pausa initiative, se borra algo?', 'Si digo: pausa initiative, no se borra nada',
+                     'Cuando escribo: pausa initiative, se detiene', 'El comando es: pausa initiative', 'El README dice: «pausa initiative»',
+                     '¿Qué hace la orden: pausa initiative, exactamente?', 'If I type: stop initiative, what happens'):
             self.assertFalse(asked(text), text)
 
 

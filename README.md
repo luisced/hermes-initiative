@@ -47,6 +47,8 @@ checked before each run. `status` tells you when that copy is behind.
 Run `uninstall` **before** `hermes plugins remove initiative`; otherwise the routines keep running.
 
 «Pausa initiative» in a private chat also pauses it, without a notice in the Inbox. Only `hermes initiative resume` starts it again.
+Talking about the order, as in «si escribo: pausa initiative…», does not. «Para initiative» works too, but next to another request it is read
+as «for Initiative»: when in doubt, write «pausa».
 
 ## Options
 

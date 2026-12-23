@@ -83,9 +83,29 @@ def collect(path,owner,now,*,bindings=(),clients=()):
         return out
 
 
+# «Si escribo: …» and «el comando es: …» speak of the order. «Si puedes, …» and «sí, …» do give it.
+TALKED = re.compile(r'(?:si|if|when|cuando|cada vez|aunque) (?!(?:puedes|puedas|quieres|quieras|es posible|no te importa|por favor|gracias|you can|possible)\b)\w+.*|'
+                    r'(?!te (?:lo )?digo).*\b(?:escrib\w+|digo|diga|digas|decir|dice|dicen|dijo|frase|orden|comando|mensaje|say|says|type|write|command|phrase)'
+                    r'(?: (?:es|era|is|que|algo como))?')
+# «Para» is also a preposition: with something else in the sentence it is an order only next to one of these.
+FED_UP = re.compile(r'\b(?:basta|cans\w+|hart[oa]s?|no quiero|molest\w+|deja|ya no|suficiente|demasiad\w+|enough)\b')
+FILLER = re.compile(r'(?:(?:'+settings.NAME+r'|oye|hey|hola|ok|ya|bueno|si|no|por favor|gracias|ahora|please|thanks)(?: |$))*')
+
+
 def pauses(text):
     """Whether one whole clause is the order. Asking about it, or naming Initiative for something else, is not."""
-    return any('?' not in part and PAUSE.fullmatch(norm(part)) for part in re.split(r'(?<=[.!?;:,\n])', text))
+    for sentence in re.split(r'(?<=[.!?\n])', re.sub(r'¿[^?]*\?', ' ', text)):
+        clauses = [(norm(part), part) for part in re.split(r'(?<=[;:,])', sentence)]
+        for n, (clause, raw) in enumerate(clauses):
+            if '?' in raw or not PAUSE.fullmatch(clause):
+                continue
+            if any(TALKED.fullmatch(before) and not re.match(r'\W*sí\b', said, re.I) for before, said in clauses[:n]):
+                continue
+            others = [other for at, (other, _) in enumerate(clauses) if at != n and not FILLER.fullmatch(other)]
+            if re.search(r'\bpara (?:por favor )?(?:a )?(?:initiative|iniciativa)\b', clause) and others and not any(map(FED_UP.search, others)):
+                continue
+            return True
+    return False
 
 
 def paused(rows,start):return any(x.kind!='piece' and x.at>=start and pauses(x.text) for x in rows)
