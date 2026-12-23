@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as expected. English or Spanish.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Change names, companies and dates, and never paste passwords or tokens.
+        For anything that could expose private text, read [SECURITY.md](https://github.com/luisced/hermes-initiative/blob/main/SECURITY.md) first.
+  - type: textarea
+    id: wrote
+    attributes:
+      label: What you did or wrote
+      placeholder: "«Recuérdame mañana a las 9 pagar la luz»"
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `hermes initiative status`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: hermes
+    attributes:
+      label: Hermes version
+      description: Output of `hermes --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Where you were chatting
+      options:
+        - Hermes Desktop
+        - iOS app
+        - Web app
+        - Not about a chat
+    validations:
+      required: true
