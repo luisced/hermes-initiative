@@ -26,7 +26,8 @@ ASLEEP = 1200       # longer than this without any routine means the computer wa
 STUCK = 10          # attempts over the same message
 AGAIN = 7*86400     # an incident whose start is forgotten is told again after this
 RADAR = dict(calendar='sin poder leer tu calendario', meetings='sin poder leer tus reuniones',
-             memory='sin poder consultar tu memoria', radar='sin poder preparar tus metas')
+             mail='sin poder leer tu correo', notes='sin poder leer tus notas', chats='sin poder leer tus chats',
+             judge='sin poder usar el modelo', memory='sin poder consultar tu memoria', radar='sin poder preparar tus metas')
 BROKEN = (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, sqlite3.Error)
 SMALL = 65536
 LARGE = 4 << 20     # the scheduler's list of jobs

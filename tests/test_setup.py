@@ -265,6 +265,14 @@ class Setup(unittest.TestCase):
         self.run_('setup', '--followups', 'on')
         self.assertTrue(settings.load(self.home)['followups'])
 
+    def test_without_a_model_nothing_is_looked_up_either(self):
+        self.run_('setup', '--timezone', 'Europe/Madrid', '--model', 'm', '--evidence', 'chats')
+        self.assertEqual(settings.load(self.home)['evidence'], ['chats'])
+        with self.assertRaises(OSError):  # mail needs its file first
+            self.run_('setup', '--evidence', 'mail')
+        self.run_('setup', '--model', 'none')
+        self.assertEqual((settings.load(self.home)['model'], settings.load(self.home)['evidence']), (None, []))
+
     def test_every_module_a_routine_imports_is_installed(self):
         import ast
         for folder, names in setup.RUNTIME.items():

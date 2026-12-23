@@ -19,6 +19,8 @@ every notice are in Spanish. [Resumen en español](#en-español).
 - **`/initiative`** lists what is pending, with buttons to close or postpone.
 - **It follows up until you close it.** After a reminder or a dated promise, it asks whether it is done: three hours later, a day
   after that and three days after that. What others owe you gets more time. If you never answer, the third question is the last.
+- **It can look before asking**, if you let it: with a model and `--evidence`, a question becomes «le escribiste a Ana «Propuesta v2» el
+  05/12 17:42. ¿Lo cierro?». You still decide. See [Evidence](#evidence).
 - **`/initiative próximo`** shows what comes next and what waits for you; **`/initiative por qué`** explains a notice.
 - **A Brief at 08:00** covers goals that have stalled and, if you connect them, related notes and calendar events. It
   stays silent when there is nothing to say.
@@ -71,6 +73,8 @@ All of them belong to `hermes initiative setup`, and are kept until you change t
 | `--meetings` | none | Folder of meeting notes inside the vault; repeat for more, `none` for no folder |
 | `--followups` | `on` | Ask whether reminders and promises are done; `off` only reminds |
 | `--model` | none | See below |
+| `--provider` | `openai-codex` | The Hermes provider that serves that model |
+| `--evidence` | none | `mail`, `chats` or `notes`; repeat for more, `none` for no source |
 
 Meeting notes are named `2027-01-08 - Title.md`, and only what sits between `<!-- notes:generated:start -->` and
 `<!-- notes:generated:end -->` is read, under headings such as `## Acciones` and `## Decisiones`.
@@ -78,8 +82,28 @@ Meeting notes are named `2027-01-08 - Title.md`, and only what sits between `<!-
 ### Model
 
 Without `--model`, the routines send no chat text to any model, and reminders still work. With one, Conversations may
-send recent text from your private chats to that model through your Hermes `openai-codex` login, to suggest
-commitments you did not ask to save and to draft small pieces of work. No other provider is supported yet.
+send recent text from your private chats to that model, through the Hermes provider named in `--provider`, to suggest
+commitments you did not ask to save and to draft small pieces of work. Only that provider and that model are used: if they fail,
+Initiative does not try another one.
+
+### Evidence
+
+Before asking whether something is done, Initiative can look for signs that it is. Each source is off until you name it, and what it
+finds about that matter goes to your model, which can only point at one of the findings. It never closes anything by itself.
+
+- `chats`: what you wrote later in your private chats.
+- `notes`: actions ticked off (`- [x]`) in the generated part of meeting notes whose title is about it.
+- `mail`: over IMAP, who, subject and date of up to 200 recent messages in one folder; what you sent, or what you received when someone
+  else owes you. Never the body. The folder is opened read-only and nothing is marked as read. Only matching messages go to the model.
+
+For mail, create `mail.json` in the journal folder with permission 0600. The command must print the password; it is not stored:
+
+```json
+{"host": "127.0.0.1", "port": 1143, "security": "starttls", "user": "you@example.com", "sent": "Sent",
+ "password_command": ["/usr/bin/security", "find-generic-password", "-s", "initiative-mail", "-w"]}
+```
+
+Then try it with `hermes initiative check-mail`, and turn it on with `hermes initiative setup --evidence mail --evidence chats`.
 
 ## Your data
 

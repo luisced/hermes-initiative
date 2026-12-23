@@ -72,8 +72,21 @@ def plan(row, receipts, now):
     return Plan(awake(first), reached, reached == TIMES-1, token, why)
 
 
-def question(row, step):
+def shown(cite):
+    at = when(cite['at'])
+    return f"{cite['text']} el {at[:5] if cite['ref'].startswith('note:') else at}"  # a note only has a day
+
+
+def proved(row, files):
+    """What last showed this matter done, unless he said it was something else."""
+    cite = files[0]['cite'] if files and files[0]['verdict'] == 'done' else None
+    return cite if cite and cite['ref'] not in (row.get('rejected') or ()) else None
+
+
+def question(row, step, cite=None):
     third = row.get('actor') == 'third'
+    if cite:
+        return f'parece que ya quedó: {shown(cite)}. ¿Lo cierro?'+' No volveré a preguntar.'*step.last
     if step.last:
         return '¿lo dejamos? No volveré a preguntar.'
     if step.asked:
@@ -102,7 +115,7 @@ def origin(row):
     return f'Lo dijiste en un chat privado{made}.' if row.get('source') else f'Se guardó{made}.'
 
 
-def explain(row, history, receipts, now):
+def explain(row, history, receipts, now, files=()):
     """Why this matter speaks: where it came from, what was sent, and what comes next."""
     lines = [f"«{row['text']}»", origin(row)]
     if row.get('why'):
@@ -117,6 +130,13 @@ def explain(row, history, receipts, now):
             told.append((at, 'Te pregunté el '+when(at), status))
     for _, line, status in sorted(told)[-8:]:
         lines.append(line+('.' if status == 'filed' else ', sin poder confirmar que llegara.'))
+    for file in files[:3]:
+        looked = ', '.join(dict(mail='correo', chats='chats', notes='notas')[s]+('' if good else ' (no pude leerlo)') for s, good in file['looked'].items())
+        if looked:
+            cite = file['cite']
+            verdict = ('encontré que '+shown(cite)+(', pero me dijiste que no era eso' if cite['ref'] in (row.get('rejected') or ()) else '')
+                       if cite else 'encontré algo que podría tener que ver, pero no pude comprobarlo' if file.get('pending') else 'nada mostró que ya estuviera')
+            lines.append(f"Busqué el {when(file['at'])} en {looked}: {verdict}.")
     step = plan(row, receipts, now)
     if row.get('due'):
         lines.append('Próximo aviso: '+when(row['due'])+'.')

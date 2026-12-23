@@ -79,7 +79,9 @@ def run():
             from ops.daily_health import problems
             from ops.daily_radar import prepare
             from ops.daily_radar_readers import Readers, calendars
-            from ops.desktop_pilot import post
+            from ops.desktop_pilot import client_for_pilot, generate, post
+            from ops import evidence
+            from contextlib import closing
             profile=profile_scope()
             if profile.name!='default' or profile.profile_dir!=home:
                 raise PermissionError('scope')
@@ -87,8 +89,13 @@ def run():
             def authorized():return left()>0 and current()
             with worker_lock(root,60,authorized) as valid:
                 def file_result(sid,body,guard):return post(profile,sid,owner,body,guard)
+                def ask(doc,guard):
+                    with closing(client_for_pilot()) as client:return generate(client,doc,guard,guide=evidence.GUIDE)
+                def prove(store,rows,now,live):
+                    return evidence.look(store,rows,now,Readers(home=home),lambda:private_tick.collect(
+                        home/'state.db',owner,now,bindings=bindings,clients=owner_runtime.CLIENTS),ask,live,left)
                 mode=sys.argv[1]
-                status=engine(root,owner,mode,time.time(),file_result,valid,clock=time.time,legacy=Legacy(home,root),left=left,
+                status=engine(root,owner,mode,time.time(),file_result,valid,clock=time.time,legacy=Legacy(home,root),left=left,prove=prove,
                               health=lambda now,budget:problems(home,root,now,budget),
                               radar=lambda store,now,live,budget:prepare(store,now,live,Readers(accounts=calendars(root),home=home),budget))
                 with (root/'engine-events').open('a') as log:print(int(time.time()),mode,status,file=log)

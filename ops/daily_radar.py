@@ -147,7 +147,7 @@ def remember(root, counts, now):
     except (OSError, ValueError):
         state = {}
     before = json.dumps(state)
-    if 'radar' not in counts and counts:
+    if set(counts) & set(SOURCES) and 'radar' not in counts:
         state.pop('radar', None)
     for source, (good, bad) in counts.items():
         if good:

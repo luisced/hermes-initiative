@@ -7,6 +7,7 @@ from ops.daily_intent import ZONE, fold
 from ops.daily_worker import cycle, quiet_status
 from ops.daily_health import note
 from ops.daily_control import clean
+from ops.evidence import missing
 
 LABELS={'goal':'Meta sin avances','commitment':'Compromiso','promise':'Promesa del asistente',
         'decision':'Revisión','review':'Revisión','card':'Por decidir','reminder':'Recordatorio',
@@ -71,7 +72,7 @@ def deliver(store,sid,body,keys,eligible,post,now):
 
 
 def questions(store,now):
-    """The matters to ask about now, as (token, line, text), the longest waiting first. Empty while there is no room."""
+    """The matters to ask about now, as (token, line, text, row, plan), the longest waiting first. Empty while there is no room."""
     receipts=store.receipts()
     day=settings.values['followups'] and follow.room(receipts,now)
     out=[]
@@ -80,8 +81,15 @@ def questions(store,now):
         if not step or not step.at or step.at>now:continue
         try:text=clean(x['text'])
         except ValueError:continue
-        out.append((step.at,step.token,f"• «{text[:130]}»: {follow.question(x,step)} ({step.why}) [{x['id']}]",text))
-    return day,[found[1:] for found in sorted(out)[:follow.TOGETHER]]
+        out.append((step.at,step.token,f"• «{text[:130]}»: {follow.question(x,step)} ({step.why}) [{x['id']}]",text,x,step))
+    return day,[found[1:] for found in sorted(out,key=lambda f:f[:2])[:follow.TOGETHER]]
+
+
+def with_file(text,row,step,file):
+    """The same question, knowing what was found."""
+    cite=follow.proved(row,[file])
+    why=step.why+('' if cite else missing(file))
+    return f"• «{text[:130]}»: {follow.question(row,step,cite)} ({why}) [{row['id']}]"
 
 
 def candidates(store, now, local, engine):
@@ -121,7 +129,7 @@ def candidates(store, now, local, engine):
         yield rank,due or -age,key,token,f'• {label}: {text[:130]} [{key}]'
 
 
-def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,radar=None,left=lambda:100):
+def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,radar=None,prove=None,left=lambda:100):
     """`left` tells the seconds until this run loses its permission to deliver."""
     if engine not in ('pulse','brief'):raise ValueError('engine')
     clock=clock or (lambda: now)
@@ -157,10 +165,15 @@ def run(root,owner,engine,now,post,current,*,clock=None,legacy=None,health=None,
     take=5 if engine=='brief' else 1
     if engine=='pulse' and not broken:
         day,asks=questions(store,now)
+        # Not in quiet hours: it could not be sent, and it would look again every five minutes.
+        if asks and settings.values['evidence'] and not quiet_status(root,now):
+            files=extra(prove,store,[row for *_,row,_ in asks],now,live) or {}
+            asks=[(token,with_file(text,row,step,files[row['id']]) if row['id'] in files else line,text,row,step)
+                  for token,line,text,row,step in asks]
         if asks:
             heading='Seguimiento · '+(asks[0][2][:60] if len(asks)==1 else f'{len(asks)} pendientes')
-            body=heading+'\n\n'+'\n'.join(line for _,line,_ in asks)+'\n\nEscribe /initiative para responder, o dímelo en el chat.'
-            keys=[day,*(token for token,_,_ in asks)]
+            body=heading+'\n\n'+'\n'.join(line for _,line,*_ in asks)+'\n\nEscribe /initiative para responder, o dímelo en el chat.'
+            keys=[day,*(token for token,*_ in asks)]
             sid='initiative-'+identity(f'{owner}:follow:{keys}')
             def open_hours():return live() and 10<=datetime.fromtimestamp(clock(),ZONE).hour<20 and not quiet_status(root,clock())
             return deliver(store,sid,body,[sid,*keys],open_hours,post,now)

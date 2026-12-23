@@ -26,6 +26,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS journal(id TEXT, version INTEGER, at REAL, data TEXT, PRIMARY KEY(id,version));
             CREATE TABLE IF NOT EXISTS seen(ref TEXT PRIMARY KEY, id TEXT);
             CREATE TABLE IF NOT EXISTS receipts(sid TEXT PRIMARY KEY, status TEXT, at REAL);
+            CREATE TABLE IF NOT EXISTS files(id TEXT, at REAL, data TEXT, PRIMARY KEY(id,at));
             """)
             db.execute('INSERT OR IGNORE INTO principal VALUES(1,?)',(owner,))
             if db.execute('SELECT owner FROM principal').fetchone()[0] != owner:
@@ -79,6 +80,17 @@ class Store:
     def history(self, key):
         with self.db() as db:
             return [json.loads(r[0]) for r in db.execute('SELECT data FROM journal WHERE id=? ORDER BY version', (key,))]
+
+    def file(self, key, at, data):
+        """Keep what was looked at about a matter, and what it showed."""
+        with self.db() as db:
+            db.execute('INSERT OR REPLACE INTO files VALUES(?,?,?)', (key, at, json.dumps(data, ensure_ascii=False)))
+
+    def files(self, key):
+        """Newest first, each with its moment."""
+        with self.db() as db:
+            return [dict(json.loads(data), at=at) for at, data in
+                    db.execute('SELECT at,data FROM files WHERE id=? ORDER BY at DESC LIMIT 8', (key,))]
 
     def list_open(self):
         return [x for x in self.items() if x['state'] in ('open','waiting','clarify')]

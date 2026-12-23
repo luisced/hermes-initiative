@@ -82,7 +82,7 @@ class Panel:
         if not found:
             return 'No encontré nada pendiente con ese nombre.' if said else 'Todavía no te he avisado de nada que siga pendiente.'
         _, row, history = max(found, key=lambda x: x[0])
-        text = follow.explain(row, history, receipts, self.clock())
+        text = follow.explain(row, history, receipts, self.clock(), store.files(row['id']))
         return text+(f'\n\nHay {len(found)-1} más con ese nombre.' if said and len(found) > 1 else '')
 
     def browse(self, store, said):
@@ -115,7 +115,7 @@ class Panel:
                 return next((row for row in rows if row['id'] == value), None)
         return None
 
-    def options(self, row):
+    def options(self, row, cite=None):
         """Label, what is told afterwards, and the change each button makes."""
         drop = ('Descartar', 'Descartado', dict(state='cancelled', due=None))
         if row['state'] == 'suggested':
@@ -139,6 +139,8 @@ class Panel:
             third = row.get('actor') == 'third'
             again = follow.awake(now+(3 if third else 1)*follow.DAY)
             return [('Ya se resolvió' if third else 'Ya quedó', 'Cerrado', dict(state='closed', due=None)),
+                    ('No era eso', 'Te vuelvo a preguntar el '+_when(again),
+                     dict(check=again, rejected=[*(row.get('rejected') or ()), cite['ref']])) if cite else
                     ('Todavía no', 'Te vuelvo a preguntar el '+_when(again), dict(check=again)),
                     ('Recuérdamelo mañana', 'Te aviso el '+_when(tomorrow.timestamp()), dict(state='open', due=tomorrow.timestamp())),
                     drop]
@@ -147,8 +149,9 @@ class Panel:
                 ('Mañana', 'Te aviso el '+_when(tomorrow.timestamp()), dict(state='open', due=tomorrow.timestamp())), drop]
 
     def settle(self, store, row):
-        options = self.options(row)
-        value = self.ask(_label(row), [dict(value=str(n), label=label) for n, (label, _, _) in enumerate(options)])
+        cite = follow.proved(row, store.files(row['id'])) if follow.followed(row) else None
+        options = self.options(row, cite)
+        value = self.ask(_label(row)+(' · '+follow.shown(cite) if cite else ''), [dict(value=str(n), label=label) for n, (label, _, _) in enumerate(options)])
         if value is None:
             return 'Sin cambios.'
         _, told, change = options[int(value)]
