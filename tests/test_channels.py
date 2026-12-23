@@ -163,9 +163,10 @@ class Channels(unittest.TestCase):
         self.db.execute("UPDATE session_admissions SET status='started',outcome=NULL WHERE request_id='1200'")
         self.db.commit()
         self.assertTrue(tick.paused(self.read(grant), 1000))
+        told = []
         result = tick.tick(self.f.folder, self.f.path, 'owner', 1000, lambda:1500,
-                           self.fail, self.fail, bindings=(grant,))
-        self.assertEqual(result, 'paused')
+                           self.fail, lambda sid, body, current: current() and not told.append(body), bindings=(grant,))
+        self.assertEqual((result, told), ('paused', [tick.PAUSED]))
         self.assertTrue((self.f.folder/'stop').is_file())
 
     @needs_hermes

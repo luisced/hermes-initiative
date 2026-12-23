@@ -330,7 +330,10 @@ class Legacies(unittest.TestCase):
         self.take()
         self.pulse(700, ok=False)
         self.pulse(1000)
-        self.assertEqual((len(self.sent), self.original(), self.row('followups:2')['state']), (1, 'sent', 'uncertain'))
+        self.pulse(1300)
+        self.assertEqual((self.original(), self.row('followups:2')['state']), ('sent', 'uncertain'))
+        self.assertEqual([x.startswith('Recordatorio · ') for x in self.sent], [True, False])
+        self.assertIn('No pude confirmar', self.sent[1])
 
     def test_broken_source_does_not_stop_own_reminders(self):
         self.store.ingest(dict(ref='own', kind='reminder', actor='owner', text='Pan', due=NOW+600, created=NOW))

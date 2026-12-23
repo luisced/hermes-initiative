@@ -19,14 +19,15 @@ from zoneinfo import ZoneInfo
 from . import settings
 from .daily import Store
 from .timebase import worker_lock
+from . import mailbox
 
 SOURCE = Path(__file__).resolve().parents[1]
 MAIN = 'initiative_private.py'
 # Setup, the panel and the tools live in the plugin; the routines never need them.
 RUNTIME = dict(
-    initiative='__init__ daily desktop files secret_text settings timebase',
+    initiative='__init__ daily desktop files follow mailbox secret_text settings timebase',
     ops='__init__ adaptive_memory coordination daily_control daily_health daily_intent daily_legacy daily_pulse daily_radar '
-        'daily_radar_readers daily_worker desktop_context desktop_pilot owner_routes owner_runtime private_tick review_lane')
+        'daily_radar_readers daily_worker desktop_context desktop_pilot drafts evidence owner_routes owner_runtime private_tick review_lane')
 JOBS = dict(
     conversations=(MAIN, 'every 15m', 'Initiative · Conversations', False),
     pulse=('initiative_pulse.py', 'every 5m', 'Initiative · Pulse', True),
@@ -242,7 +243,9 @@ def report(home, cron):
         return ['The routines are not installed; your journal is kept. Run: hermes initiative setup']
     jobs = {j['id']: j for j in cron.list_jobs(include_disabled=True)}
     lines = ['Paused. Run: hermes initiative resume' if os.path.lexists(root/'stop') else 'Active.',
-             f"Time zone: {values['timezone']}", f"Model: {values['model'] or 'none; no chat text is sent to a model'}"]
+             f"Time zone: {values['timezone']}", f"Model: {values['model'] or 'none; no chat text is sent to a model'}",
+             f"Follow-ups: {'on' if values['followups'] else 'off'}",
+             f"Evidence: {', '.join(values['evidence']) or 'none'}", f"Drafts: {'on' if values['drafts'] else 'off'}"]
     if not current_code(root):
         lines.append('The routines run older code than the plugin. Run: hermes initiative setup')
     for name, (_, schedule, _, _) in JOBS.items():
@@ -280,7 +283,13 @@ def arguments(parser):
     p.add_argument('--assistant', help='the name you call the assistant by; "hermes" by default')
     p.add_argument('--vault', help='folder of Markdown notes the Brief may read; "none" disconnects it')
     p.add_argument('--meetings', action='append', help='folder of meeting notes inside the vault; repeat for more, "none" for no folder')
-    p.add_argument('--model', help='let Conversations send recent private chat text to this openai-codex model; "none" turns it off')
+    p.add_argument('--followups', choices=('on', 'off'), help='ask whether reminders and promises are done; on by default')
+    p.add_argument('--model', help='let the routines send recent private chat text to this model; "none" turns it off')
+    p.add_argument('--provider', help='the Hermes provider of that model; "openai-codex" by default')
+    p.add_argument('--evidence', action='append', choices=(*settings.EVIDENCE, 'none'),
+                   help='look here, before asking, whether something is already done; repeat for more. It sends what it finds to the model')
+    p.add_argument('--drafts', choices=('on', 'off'), help='write a first version of what a pending matter needs; it is never sent. Off by default')
+    actions.add_parser('check-mail', help='try the mail settings; shows only how many messages it can see')
     actions.add_parser('status', help='what is installed and when it last ran')
     actions.add_parser('pause', help='stop delivering; nothing is lost')
     actions.add_parser('resume', help='deliver again')
@@ -294,16 +303,36 @@ def main(home, args, cron, say=print):
         picked = {k: getattr(args, k) for k in ('timezone', 'assistant', 'meetings') if getattr(args, k)}
         if picked.get('meetings') == ['none']:
             picked['meetings'] = []
+        if args.evidence:
+            picked['evidence'] = [] if 'none' in args.evidence else list(dict.fromkeys(args.evidence))
+            if 'mail' in picked['evidence']:
+                mailbox.config(root)
+        if args.provider:
+            picked['provider'] = args.provider
+        if args.drafts:
+            picked['drafts'] = args.drafts == 'on'
+        if args.followups:
+            picked['followups'] = args.followups == 'on'
         if args.vault:
             picked['vault'] = None if args.vault == 'none' else str(Path(args.vault).expanduser().resolve())
         if args.model:
             picked['model'] = None if args.model == 'none' else args.model
+            if args.model == 'none':
+                picked.update(evidence=[], drafts=False)  # both go to the model, so they end with it
         if 'timezone' not in picked and not (root/'settings.json').exists():
             picked['timezone'] = zone()
             if not picked['timezone']:
                 raise SystemExit('Tell your time zone: hermes initiative setup --timezone Europe/Madrid')
         install(home, picked, cron)
         say('Installed. Restart the Hermes gateway so the tools use the same settings.')
+    elif args.action == 'check-mail':
+        cfg = mailbox.config(root)
+        try:
+            for folder in ('sent', 'inbox'):
+                say(f"{cfg[folder]}: {len(mailbox.headers(cfg, folder, time.time()-7*86400, 20))} messages in the last week")
+        except Exception as error:  # imaplib raises its own kinds, and their text may hold what the server said
+            raise SystemExit(f'Mail cannot be read ({type(error).__name__})')
+        return
     elif args.action in ('pause', 'resume'):
         if not os.path.lexists(root/'enabled'):
             raise SystemExit('Initiative is not set up.')

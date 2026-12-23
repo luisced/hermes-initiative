@@ -106,13 +106,14 @@ class Setup(unittest.TestCase):
     def test_resume_wins_over_a_pause_asked_in_chat_before_it(self):
         from ops import private_tick
         self.run_('setup', '--timezone', 'UTC')
-        asked = time.time()
+        asked, posted = time.time(), []
         said = [private_tick.Entry('s', asked, 'pausa initiative', 'a'*64, '', asked)]
         def tick():
             start = float((self.root/'enabled').read_text())
             with patch.object(private_tick, 'collect', lambda *a, **k: said):
-                return private_tick.tick(self.root, self.root/'unused', OWNER, start, time.time, None, self.fail)
+                return private_tick.tick(self.root, self.root/'unused', OWNER, start, time.time, None, lambda sid, body, current: current() and not posted.append(body))
         self.assertEqual((tick(), tick()), ('paused', 'paused'))
+        self.assertEqual(len(posted), 1)  # told once
         since = (self.root/'daily-start').read_bytes()
         self.assertIn('Active.', self.run_('resume'))
         self.assertEqual(tick(), 'idle')
@@ -256,6 +257,24 @@ class Setup(unittest.TestCase):
                               env=dict(PATH=os.defpath, HOME=str(self.home.parent), HERMES_HOME=str(self.home)))
         self.assertEqual((done.stdout.split(), done.returncode), (['Asia/Tokyo', '3'], 0), done.stderr[-500:])
 
+    def test_follow_ups_are_on_until_turned_off_and_stay_so(self):
+        self.run_('setup', '--timezone', 'Asia/Tokyo')
+        self.assertTrue(settings.load(self.home)['followups'])
+        self.run_('setup', '--followups', 'off')
+        self.run_('setup')
+        self.assertFalse(settings.load(self.home)['followups'])
+        self.run_('setup', '--followups', 'on')
+        self.assertTrue(settings.load(self.home)['followups'])
+
+    def test_without_a_model_nothing_is_looked_up_either(self):
+        self.run_('setup', '--timezone', 'Europe/Madrid', '--model', 'm', '--evidence', 'chats', '--drafts', 'on')
+        self.assertEqual((settings.load(self.home)['evidence'], settings.load(self.home)['drafts']), (['chats'], True))
+        with self.assertRaises(OSError):  # mail needs its file first
+            self.run_('setup', '--evidence', 'mail')
+        self.run_('setup', '--model', 'none')
+        self.assertEqual((settings.load(self.home)['model'], settings.load(self.home)['evidence']), (None, []))
+        self.assertFalse(settings.load(self.home)['drafts'])
+
     def test_every_module_a_routine_imports_is_installed(self):
         import ast
         for folder, names in setup.RUNTIME.items():
@@ -289,25 +308,26 @@ class Choices(unittest.TestCase):
 
 
 class PauseWords(unittest.TestCase):
-    def test_only_an_order_pauses(self):
-        from ops.private_tick import Entry, paused
-        def asked(text):
-            return paused([Entry('s', 10, text, 'k', '', 10)], 0)
-        for text in ('Pausa initiative', 'para initiative', 'Hermes, para Initiative por favor', 'oye, para iniciativa',
-                     'por favor desactiva initiative', 'Quiero que apagues eso: apaga initiative', 'stop initiative',
-                     'Hola, para initiative', 'Ya, para initiative', 'Ya me cansé, pausa initiative', 'pausa initiative hasta mañana', 'Detén Initiative.',
-                     'Sí, pausa initiative', 'Si, pausa initiative', 'Sí quiero, pausa initiative', 'Si puedes, pausa initiative', 'Cuando puedas, pausa initiative',
-                     'Te lo digo en serio: pausa initiative', 'Te digo que sí: pausa initiative', 'Pausa initiative, ¿ok?', 'Pausa initiative, me voy de viaje',
-                     '¿Me oyes? Pausa initiative', 'Ya me cansé, para initiative', 'Para initiative, ya no quiero más avisos', 'No, para initiative, gracias',
-                     'Necesito un logo. Pausa initiative', '¡Para Initiative!', 'Hermes: para initiative', 'Hola\npausa initiative'):
-            self.assertTrue(asked(text), text)
-        for text in ('Dame ideas para iniciativa social', 'Un logo para initiative', 'para iniciativa social necesito ideas', '¿Cómo se pausa Initiative?',
-                     '¿Qué pasa si digo pausa initiative?', '¿Qué pasa si digo: pausa initiative?', 'Para Initiative necesito un logo',
-                     'No sé qué hace pausa initiative', 'Necesito un logo, para Initiative.', 'Para Initiative, necesito un logo', 'Haz un logo: para initiative',
-                     'Si escribo: pausa initiative, ¿se borra algo?', '¿Si escribo: pausa initiative, se borra algo?', 'Si digo: pausa initiative, no se borra nada',
-                     'Cuando escribo: pausa initiative, se detiene', 'El comando es: pausa initiative', 'El README dice: «pausa initiative»',
-                     '¿Qué hace la orden: pausa initiative, exactamente?', 'If I type: stop initiative, what happens'):
-            self.assertFalse(asked(text), text)
+    ORDERS = ('Pausa initiative', 'para initiative', 'Hermes, para Initiative por favor', 'oye, para iniciativa', 'por favor desactiva initiative',
+              'stop initiative', 'Hola, para initiative', 'Ya, para initiative', 'pausa initiative hasta mañana', 'Detén Initiative.', '¡Para Initiative!',
+              'Hermes: para initiative', 'Hola\npausa initiative', 'Sí, pausa initiative', 'Si puedes, pausa initiative', 'Si se puede, pausa initiative',
+              'Cuando puedas, pausa initiative', 'Buenas noches Hermes, pausa initiative ya, gracias', 'PAUSA INITIATIVE!!')
+    BESIDE = ('Quiero que apagues eso: apaga initiative', 'Ya me cansé, pausa initiative', 'Cuando leas esto, pausa initiative',
+              'Aunque estés ocupado, pausa initiative', 'Ya leí tu mensaje, pausa initiative', 'Es una orden: pausa initiative', 'Pausa initiative, ¿ok?',
+              'Cuando leas esto por favor pausa initiative', 'Ya me cansé, para initiative', 'Sí, para initiative', 'No quiero ese logo, para initiative',
+              'Necesito un logo, para Initiative.', 'Para Initiative, necesito un logo', 'Traduce esto: pausa initiative', 'Por ejemplo: pausa initiative',
+              'Pon en el README: pausa initiative', 'La orden es esta. «Pausa initiative».', 'Si escribo: pausa initiative, ¿se borra algo?',
+              'If I type: stop initiative, what happens')
+    NEITHER = ('Dame ideas para iniciativa social', 'Un logo para initiative', 'para iniciativa social necesito ideas', '¿Cómo se pausa Initiative?',
+               '¿Qué pasa si digo pausa initiative?', '¿Qué pasa si digo: pausa initiative?', 'Para Initiative necesito un logo', '¿Pausa initiative?',
+               '¿Si escribo: pausa initiative, se borra algo?')
+
+    def test_only_a_message_that_is_the_order_pauses(self):
+        from ops.private_tick import Entry, mentions, paused
+        for texts, order, hint in ((self.ORDERS, True, False), (self.BESIDE, False, True), (self.NEITHER, False, False)):
+            for text in texts:
+                with self.subTest(text=text):
+                    self.assertEqual((paused([Entry('s', 10, text, 'k', '', 10)], 0), mentions(text)), (order, hint))
 
 
 class NoModel(unittest.TestCase):

@@ -103,6 +103,8 @@ def capture(store,rows,start,*,active=lambda:True):
                         ev.update(state='external',due=None)
                     elif ev['kind']=='reminder' and ev['state']=='clarify' and arranged(x.reply):
                         ev.update(state='external')
+                    elif ev['kind']=='reminder' and ev['state']=='clarify' and '?' in x.reply:
+                        ev.update(asked=True)  # the owner was already asked in the chat: Pulse gives them time to answer
                     store.ingest(dict(ev,ref=ref,source=identity(x.sid),created=x.at))
 
 
@@ -143,10 +145,12 @@ def cycle(root,owner,rows,now,post,current,*,start=0,clock=None,active=lambda:Tr
                 db.execute('UPDATE receipts SET status=? WHERE sid=?',('filed' if ok else 'unknown',sid))
         else:
             ok=previous=='filed'
-        period=item.get('repeat') if ok else None
+        # The next day of a series is another delivery: one that could not be confirmed must not end it.
+        period=item.get('repeat')
         next_due=due+period*(1+int((now-due)//period)) if period else None
         state='open' if period else ('waiting' if ok else 'uncertain')
-        store.ingest(dict(ref=sid,target=item['id'],expected=item['version'],state=state,due=next_due,last_due=due))
+        store.ingest(dict(ref=sid,target=item['id'],expected=item['version'],state=state,due=next_due,last_due=due,
+                          missed=None if ok else due))
         # One uncertain receipt must not delay an independent deadline.
         if not ok:
             result='unconfirmed'
@@ -156,13 +160,30 @@ def cycle(root,owner,rows,now,post,current,*,start=0,clock=None,active=lambda:Tr
     return result
 
 
+def quiet_window(root):
+    """The two hours in `quiet-hours`, None without them, ValueError when they cannot be understood."""
+    try:
+        with (root/'quiet-hours').open('rb') as handle:
+            spec=handle.read(100).decode().strip()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ValueError('quiet-hours') from error
+    if not spec:
+        return None
+    found=re.fullmatch(r'((?:[01]\d|2[0-3]):[0-5]\d)-((?:[01]\d|2[0-3]):[0-5]\d)',spec)
+    if not found or found[1]==found[2]:
+        raise ValueError('quiet-hours')
+    return found.groups()
+
+
 def quiet_status(root,now):
-    quiet=root/'quiet-hours'
-    if quiet.exists():
-        spec=quiet.read_text().strip()
-        if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d',spec):
-            return 'invalid-quiet-hours'
-        a,b=spec.split('-')
+    try:
+        window=quiet_window(root)
+    except ValueError:
+        return  # Holding everything would also hold the notice that says so: daily_health tells it.
+    if window:
+        a,b=window
         clock=datetime.fromtimestamp(now,ZONE).strftime('%H:%M')
         if (a<=clock<b if a<b else clock>=a or clock<b):
             return 'quiet'

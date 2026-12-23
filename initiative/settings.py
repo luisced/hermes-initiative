@@ -8,17 +8,22 @@ import unicodedata
 from zoneinfo import ZoneInfo
 
 ROOT = ('plugin-data', 'initiative-conversations')
+EVIDENCE = ('mail', 'chats', 'notes')
 DEFAULTS = dict(
     timezone='UTC',
     assistant='hermes',     # the name the owner calls the assistant by; it is not part of a request
     model=None,             # None: no text of any chat is sent to a model by the routines
+    provider='openai-codex',  # the Hermes provider that serves the model
+    evidence=[],            # where to look, before asking, whether something is already done; needs a model
+    drafts=False,           # write a first version of what a pending matter needs; needs a model
     vault=None,             # folder of Markdown notes the Brief may read
     meetings=[],            # folders of meeting notes, relative to the vault
     common_words=[],        # names in too many titles to tell a goal apart
+    followups=True,         # ask whether reminders and promises are done
     jobs={},                # routine -> id in Hermes cron
     mail_queue=None)        # optional queue of another plugin, relative to the Hermes home
 SHAPES = dict(timezone=str, assistant=str, model=(str, type(None)), vault=(str, type(None)), meetings=list,
-              common_words=list, jobs=dict, mail_queue=(str, type(None)))
+              common_words=list, followups=bool, provider=str, evidence=list, drafts=bool, jobs=dict, mail_queue=(str, type(None)))
 
 
 def hermes_home():
@@ -36,6 +41,14 @@ def checked(values):
     texts = [*values['meetings'], *values['common_words'], *values['jobs'], *values['jobs'].values()]
     if not all(isinstance(x, str) and x for x in texts) or not spoken(values['assistant']):
         raise ValueError('invalid Initiative setting')
+    if not set(values['evidence']) <= set(EVIDENCE) or not re.fullmatch(r'[\w.:-]{1,80}', values['provider']) or values['provider'] == 'auto':
+        raise ValueError('invalid Initiative setting: evidence or provider')
+    if values['evidence'] and not values['model']:
+        raise ValueError('evidence needs a model')
+    if values['drafts'] and not values['model']:
+        raise ValueError('drafts need a model')
+    if 'notes' in values['evidence'] and not (values['vault'] and values['meetings']):
+        raise ValueError('evidence in notes needs a vault and its folders of meetings')
     try:
         ZoneInfo(values['timezone'])
     except (OSError, ValueError, KeyError):  # not found is a KeyError

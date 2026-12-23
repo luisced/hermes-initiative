@@ -18,6 +18,26 @@ class Routing(unittest.TestCase):
         self.f.db.execute("update sessions set user_id='foreign' where id='here'")
         self.f.db.commit()
         self.assertNotIn('here',[x.sid for x in self.read()])
+    def test_a_withheld_message_that_names_a_secret_guards_the_next(self):
+        from ops import evidence
+        row=dict(text='Museo Bruma',created=0)
+        for at,name in ((1210,'Museo Bruma: la contraseña del portal es'),(1310,'Museo Bruma, ¿cuál era la contraseña del portal?')):
+            with self.subTest(name=name):
+                self.f.text('here',at,name)
+                self.f.text('here',at+10,'Museo Bruma girasol2024x')
+                rows=self.read()
+                one,=[x for x in rows if x.at==at]
+                self.assertEqual((one.text,one.hidden),('','text'))
+                self.assertIn('Museo Bruma girasol2024x',[x.text for x in rows])
+                self.assertNotIn('girasol',str(evidence.said_about(row,'bruma',rows,0)))
+    def test_a_withheld_reply_that_asks_for_a_secret_guards_the_answer(self):
+        from ops import evidence
+        self.f.text('here',1210,'Museo Bruma')
+        self.f.text('here',1215,'¿Cuál es la contraseña del portal?',assistant=True)
+        self.f.text('here',1220,'Museo Bruma girasol2024x')
+        rows=self.read()
+        self.assertEqual([x.hidden for x in rows if x.at==1210],['reply'])
+        self.assertNotIn('girasol',str(evidence.said_about(dict(text='Museo Bruma',created=0),'bruma',rows,0)))
     def test_pause_and_automation(self):
         self.f.text('here',1100,'Necesito preparar Museo Bruma',extra={'automation_v1':True})
         self.assertNotIn(1100,[x.at for x in self.read()])
@@ -51,6 +71,42 @@ class Routing(unittest.TestCase):
         def tick():return self.t.tick(root,self.f.path,'owner',800,lambda:1500,draft,post)
         self.assertEqual(tick(),'filed');self.assertEqual(tick(),'daily-limit')
         (root/'stop').touch();self.assertEqual(tick(),'paused');self.assertEqual(len(posted),1)
+    def go(self,clock=1500,ok=True):
+        def post(sid,body,current):
+            self.assertTrue(current());self.posted.append((sid,body))
+            if ok is None:raise OSError('no store')
+            return ok
+        return self.t.tick(self.f.folder,self.f.path,'owner',800,lambda:clock,None,post)
+    def test_a_pause_from_a_chat_is_told_once(self):
+        self.posted=[]
+        self.f.text('live',1200,'Pausa Initiative')
+        self.assertEqual((self.go(),self.go()),('paused','paused'))
+        self.assertEqual([body for _,body in self.posted],[self.t.PAUSED])
+        self.assertIn('hermes initiative resume',self.t.PAUSED)
+        self.f.text('live',1600,'Pausa Initiative')
+        (self.f.folder/'stop').unlink()
+        self.assertEqual(self.go(1700),'paused')  # after a resume, another notice of its own
+        self.assertEqual(len({sid for sid,_ in self.posted}),2)
+    def test_it_stays_paused_when_the_notice_fails(self):
+        for ok in (False,None):
+            self.posted=[]
+            self.f.text('live',1200+bool(ok is None),'Pausa Initiative')
+            (self.f.folder/'stop').unlink(missing_ok=True)
+            self.assertEqual(self.go(ok=ok),'paused-unconfirmed')
+            self.assertTrue((self.f.folder/'stop').exists())
+    def test_an_order_with_something_else_is_answered_once_a_day(self):
+        self.posted=[]
+        self.f.text('live',1200,'Cuando leas esto, pausa initiative')
+        self.f.text('here',1210,'Mira https://x.test y pausa initiative')  # withheld by the reader
+        self.assertEqual((self.go(),self.go()),('filed','idle'))
+        self.assertEqual([body for _,body in self.posted],[self.t.HINT])
+        self.assertFalse((self.f.folder/'stop').exists())
+        self.assertEqual(self.go(1500+2*86400),'idle')  # nor for what was said days ago
+    def test_a_withheld_mention_is_answered_too(self):
+        self.posted=[]
+        self.f.text('here',1210,'Mira https://x.test y pausa initiative')
+        self.assertEqual(self.go(),'filed')
+        self.assertEqual([body for _,body in self.posted],[self.t.HINT])
     def test_close_midflight(self):
         self.assertTrue(hasattr(self.t,'tick'))
         def draft(doc,current):

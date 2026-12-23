@@ -5,17 +5,25 @@ import json, os, re, sqlite3, time
 from ops import desktop_context as c, desktop_pilot as pilot
 from ops.owner_routes import native_rows
 from initiative import settings
-from initiative.secret_text import secret
+from initiative.secret_text import names, secret
 
 DEFAULT_CLIENTS = (('desktop', 'hermes-desktop'), ('mobile', 'hermes-mobile-ios'))
-PAUSE=re.compile(r'(?:(?:'+settings.NAME+r'|oye|hey|hola|ok|ya|bueno|por favor) )*(?:pausa|para|desactiva|apaga|deten|stop|suspende) '
-                 r'(?:por favor )?(?:a )?(?:initiative|iniciativa)(?: (?:por favor|ya|ahora|gracias|hasta .*))*')
+# «Para» is also a preposition: only a whole message makes it an order, and after «sí» it may be an answer.
+STOP=r'(?:pausa|desactiva|apaga|deten|stop|suspende)'
+IT=r' (?:por favor )?(?:a )?(?:initiative|iniciativa)\b'
+HELLO=(r'(?:(?:'+settings.NAME+r'|oye|hey|hola|hello|hi|ok|ya|bueno|buenas|buenos dias|buenas (?:tardes|noches)|gracias|thanks|'
+       r'por favor|please|si puedes|si se puede|cuando puedas) )*')
+BYE=r'(?: (?:'+settings.NAME+r'|por favor|please|ya|ahora|now|gracias|thanks|hasta(?: \w+){1,4}))*'
+PAUSE=re.compile(HELLO+'(?:(?:si '+HELLO+')?'+STOP+'|para)'+IT+BYE)
+SAID=re.compile(r'\b'+STOP+IT)
 CLOSED=re.compile(r'\b(?:ya (?:quedo|termine|resolvi|no|esta hecho|lo hice|lo mande|lo envie)|no (?:quiero|hagas|prepares|insistas)|cancelado|resuelto|done|forget it)\b')
 SIGNAL=re.compile(r'\b(?:necesito|debo|tengo que|tengo mi|pendiente|me falta|me cuesta|me preocupa|me ayudas|preparar|entrevista|manana|presento|compromiso|i need|i have to|deadline|prometiste|quedaste|propuesta|borrador|ayudame)\b')
 PROMISE=re.compile(r'\b(?:te aviso|te avisare|te preparo|te entregare|te debo|me encargo de|te confirmare|i will prepare)\b')
 SKIP=set('tengo manana necesito preparar cuando tengo hacer puedo puedes nosotros antes sobre despues quiero tienes ayudas donde mejor hacer porque favor falta tengo ayuda primero ultima ultimo tengo para como esto esta este todos alguien algunas otra otras cosas mucho sigue'.split())
 
 def norm(text):return ' '.join(c.words(text))
+
+MENTIONED='dice: pausa initiative'  # stands for a withheld message that mentions the order
 
 @dataclass(frozen=True,repr=False)
 class Entry:
@@ -26,6 +34,7 @@ class Entry:
     reply:str
     end:float
     kind:str='turn'
+    hidden:str=''  # 'text' or 'reply' when that one was withheld and speaks of a secret; the words themselves are not kept
 
 
 def collect(path,owner,now,*,bindings=(),clients=()):
@@ -60,9 +69,9 @@ def collect(path,owner,now,*,bindings=(),clients=()):
             sid=r['session_id']
             text=r['content']
             if not r['complete'] or not c.safe(text):
-                flag='pausa initiative' if pauses(text) else 'closed' if c.stopped(text) or CLOSED.search(norm(text)) else ''
+                flag='pausa initiative' if pauses(text) else 'closed' if c.stopped(text) or CLOSED.search(norm(text)) else MENTIONED if mentions(text) else ''
                 kind='pending' if r['status']!='terminal' else 'control'
-                out.append(Entry(sid,r['timestamp'],flag,str(r['id']),'',r['timestamp'],kind))
+                out.append(Entry(sid,r['timestamp'],flag,str(r['id']),'',r['timestamp'],kind,'text' if names(text) or secret(text) else ''))
                 continue
             reply=db.execute("""SELECT content,timestamp FROM messages WHERE session_id=? AND id>?
                 AND role='assistant' AND finish_reason='stop' AND tool_calls IS NULL AND active=1
@@ -70,7 +79,8 @@ def collect(path,owner,now,*,bindings=(),clients=()):
                 AND id<coalesce((SELECT min(id) FROM messages WHERE session_id=? AND role='user' AND id>?),9223372036854775807)
                 ORDER BY id DESC LIMIT 1""",(sid,r['id'],sid,r['id'])).fetchone()
             answer=reply[0] if reply and c.safe(reply[0]) else ''
-            out.append(Entry(sid,r['timestamp'],r['content'],c.sha256(norm(r['content']).encode()).hexdigest(),answer,reply[1] if reply else r['timestamp']))
+            veiled='reply' if reply and not answer and (names(reply[0]) or secret(reply[0])) else ''
+            out.append(Entry(sid,r['timestamp'],r['content'],c.sha256(norm(r['content']).encode()).hexdigest(),answer,reply[1] if reply else r['timestamp'],hidden=veiled))
         db.create_function('topic',1,lambda _:1)
         for w in db.execute(c._WORK,(owner,args['since'],now)):
             marker=json.loads(w['model_config'] or '{}',object_pairs_hook=c.desktop._unique).get('cron_inbox')
@@ -83,32 +93,24 @@ def collect(path,owner,now,*,bindings=(),clients=()):
         return out
 
 
-# «Si escribo: …» and «el comando es: …» speak of the order. «Si puedes, …» and «sí, …» do give it.
-TALKED = re.compile(r'(?:si|if|when|cuando|cada vez|aunque) (?!(?:puedes|puedas|quieres|quieras|es posible|no te importa|por favor|gracias|you can|possible)\b)\w+.*|'
-                    r'(?!te (?:lo )?digo).*\b(?:escrib\w+|digo|diga|digas|decir|dice|dicen|dijo|frase|orden|comando|mensaje|say|says|type|write|command|phrase)'
-                    r'(?: (?:es|era|is|que|algo como))?')
-# «Para» is also a preposition: with something else in the sentence it is an order only next to one of these.
-FED_UP = re.compile(r'\b(?:basta|cans\w+|hart[oa]s?|no quiero|molest\w+|deja|ya no|suficiente|demasiad\w+|enough)\b')
-FILLER = re.compile(r'(?:(?:'+settings.NAME+r'|oye|hey|hola|ok|ya|bueno|si|no|por favor|gracias|ahora|please|thanks)(?: |$))*')
-
-
 def pauses(text):
-    """Whether one whole clause is the order. Asking about it, or naming Initiative for something else, is not."""
-    for sentence in re.split(r'(?<=[.!?\n])', re.sub(r'¿[^?]*\?', ' ', text)):
-        clauses = [(norm(part), part) for part in re.split(r'(?<=[;:,])', sentence)]
-        for n, (clause, raw) in enumerate(clauses):
-            if '?' in raw or not PAUSE.fullmatch(clause):
-                continue
-            if any(TALKED.fullmatch(before) and not re.match(r'\W*sí\b', said, re.I) for before, said in clauses[:n]):
-                continue
-            others = [other for at, (other, _) in enumerate(clauses) if at != n and not FILLER.fullmatch(other)]
-            if re.search(r'\bpara (?:por favor )?(?:a )?(?:initiative|iniciativa)\b', clause) and others and not any(map(FED_UP.search, others)):
-                continue
-            return True
-    return False
+    """Whether the whole message is the order, give or take a greeting. With anything else beside it, nobody can tell."""
+    return '?' not in text and bool(PAUSE.fullmatch(norm(text)))
+
+
+def mentions(text):
+    """Whether the order is somewhere in the message, outside a question."""
+    parts = re.split(r'(?<=[.!?;:,\n])', re.sub(r'¿[^?]*\?', '\n', text))
+    return not pauses(text) and any('?' not in part and (SAID.search(norm(part)) or PAUSE.fullmatch(norm(part))) for part in parts)
 
 
 def paused(rows,start):return any(x.kind!='piece' and x.at>=start and pauses(x.text) for x in rows)
+
+PAUSED = ('Initiative está en pausa\n\nLo pediste en un chat. No se borró nada, pero no te llegará ningún aviso ni recordatorio.\n\n'
+          'Si no querías pausarlo, escribe esto en la terminal: hermes initiative resume')
+HINT = ('Initiative sigue activo\n\nUn mensaje tuyo menciona la orden de pausarlo, pero dice algo más y no lo pausé.\n\n'
+        'Para pausarlo, envía solo «pausa initiative».')
+
 
 def reserve(root,x):return pilot._claim(root,x.key+'.once')
 
@@ -227,7 +229,12 @@ def tick(root,path,owner,start,clock,draft,post,*,bindings=(),clients=(),integra
     rows=snapshot(now)
     if not live():return 'stale'
     if paused(rows,start):
-        pilot._claim(root,'stop');return 'paused'
+        if not pilot._claim(root,'stop'):return 'paused'
+        # Everything else checks `stop` before it posts, so this notice has a check of its own. It is tried once.
+        sid='initiative-'+c.sha256(f'{owner}:paused:{now}'.encode()).hexdigest()[:24]
+        try:told=post(sid,PAUSED,lambda:(root/'stop').exists() and 0<=clock()-now<budget)
+        except Exception:told=False
+        return 'paused' if told else 'paused-unconfirmed'
     day=datetime.fromtimestamp(now,ZoneInfo(settings.values['timezone'])).date().isoformat()
     limit='delivery-'+day
     if (root/'daily-start').is_file():
@@ -248,6 +255,12 @@ def tick(root,path,owner,start,clock,draft,post,*,bindings=(),clients=(),integra
             except Exception as err:
                 with (root/'daily-errors').open('a') as log:
                     print(int(now),'suggestion',type(err).__name__,file=log)
+    from ops.daily_worker import quiet_status
+    if any(x.kind!='piece' and x.at>=max(start,now-86400) and mentions(x.text) for x in rows) and not quiet_status(root,now):
+        # At most one a day, whatever the number of messages.
+        if live() and pilot._claim(root,'pause-hint-'+day):
+            sid='initiative-'+c.sha256(f'{owner}:pause-hint:{day}'.encode()).hexdigest()[:24]
+            return 'filed' if post(sid,HINT,live) else 'unconfirmed'
     if draft is None:return 'idle'
     if (root/limit).exists():return 'daily-limit'
     def proposal_window():

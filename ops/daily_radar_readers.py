@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from initiative import settings
 from initiative.daily import identity
-from initiative.secret_text import secret
+from initiative.secret_text import parted, secret
 from ops.daily_intent import ZONE
 from ops.desktop_context import safe, words
 
@@ -14,6 +14,7 @@ MAX_BYTES = 32768
 WEEK = 604800
 RECENT = 45         # days a meeting still says something about a live goal
 SOURCES = ('calendar', 'meetings', 'obsidian', 'memory')
+PROOF = ('mail', 'done')   # read only when a matter is about to be asked about
 MEETINGS = tuple(settings.values['meetings'])
 BLOCK = re.compile(r'<!-- ([\w-]+):generated:start(.*?)<!-- \1:generated:end', re.S)
 MONTHS = 'ene feb mar abr may jun jul ago sep oct nov dic'.split()
@@ -87,7 +88,7 @@ class Readers:
 
     def __call__(self, source, item, query, now, timeout):
         """Kill the entire read process group on deadline, including CLI children."""
-        if source not in SOURCES or not 0 < timeout <= 6:
+        if source not in SOURCES+PROOF or not 0 < timeout <= 6:
             raise ValueError('reader scope')
         query = text(query, 80)
         ctx = multiprocessing.get_context('fork')
@@ -121,7 +122,8 @@ class Readers:
             receive.close()
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
+                # No group yet, or, on macOS, one where only the finished reader is left.
                 process.kill() if process.is_alive() else None
             process.join()
             process.close()
@@ -271,6 +273,14 @@ class Readers:
         """What the last meeting on the subject left open. Titles choose the note; no other note is opened."""
         if not self.vault or not MEETINGS:
             return []
+        for day, name in self._notes_about(query, now):
+            left = self._left_open(name)
+            if left:
+                return [dict(ref=name, text=f'reunión del {int(day[8:])} {MONTHS[int(day[5:7])-1]}: '+'; '.join(left))]
+        return []
+
+    def _notes_about(self, query, now):
+        """The last three meeting notes whose title is about it."""
         today, found, places = datetime.fromtimestamp(now, ZONE).date(), [], [p for p in MEETINGS if (self.vault/p).is_dir()]
         if not places:
             raise FileNotFoundError('meeting notes')
@@ -282,11 +292,53 @@ class Readers:
                         found.append((match[1], place+'/'+name))
                 except ValueError:
                     continue
-        for day, name in sorted(found, reverse=True)[:3]:
-            left = self._left_open(name)
-            if left:
-                return [dict(ref=name, text=f'reunión del {int(day[8:])} {MONTHS[int(day[5:7])-1]}: '+'; '.join(left))]
-        return []
+        return sorted(found, reverse=True)[:3]
+
+    def _done(self, item, query, now, timeout):
+        """Actions ticked off in meeting notes about it."""
+        out = []
+        for day, name in self._notes_about(query, now) if self.vault and MEETINGS else ():
+            block = BLOCK.search(self._note(name, head=True).decode('utf-8', 'ignore'))
+            # A note only has a day: the end of it, so one from the day the matter was noted still counts.
+            at = min(now, datetime.fromisoformat(day+'T23:59').replace(tzinfo=ZONE).timestamp())
+            lines = [line for line in (block[2] if block else '').splitlines() if line.strip()]
+            for n, line in enumerate(lines):
+                ticked = re.match(r'- \[[xX]\] (.+)$', line)
+                if not ticked or parted(lines, n):
+                    continue
+                line = ticked[1]
+                try:
+                    said = clip(text(plain(line), MAX_BYTES), 120)
+                    out.append(dict(ref='note:'+identity(name+said), at=at, text=f'en tu reunión quedó marcado «{said}»'))
+                except ValueError:
+                    continue
+        return out
+
+    def _mail(self, item, query, now, timeout):
+        """Headers only: what he sent, or what the other person sent him. The search happens here, not in the server."""
+        from initiative import mailbox
+        third, out = item.get('actor') == 'third', []
+        mails = mailbox.headers(mailbox.config(self.home.joinpath(*settings.ROOT)), 'inbox' if third else 'sent', item.get('created', now), timeout)
+        for mail in mails:
+            who = ' '.join(name+' '+address.partition('@')[0] for name, address in mail['people'])
+            if not about(query, who+' '+mail['subject']):
+                continue
+            # Read with the other subjects to the same people, wanted or not.
+            shared = {address for _, address in mail['people']}
+            thread = [m for m in mails if shared & {address for _, address in m['people']}]
+            if parted([m['subject'] for m in thread], next(n for n, m in enumerate(thread) if m is mail)):
+                continue
+            try:
+                name, address = mail['people'][0]
+                name = clip(text(name if name and '@' not in name else address.partition('@')[0], 200), 60)
+                about_what = clip(text(mail['subject'] or 'sin asunto', 1000), 120)
+            except ValueError:
+                continue
+            out.append(dict(ref='mail:'+identity(mail['id']), at=mail['at'],
+                            text=f'{name} te escribió «{about_what}»' if third else f'le escribiste a {name} «{about_what}»'))
+            if len(out) == 5:
+                break
+        return out
 
     def _left_open(self, name):
         head = self._note(name, head=True).decode('utf-8', 'ignore')
