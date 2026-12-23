@@ -7,6 +7,8 @@ import shutil
 import tempfile
 import unittest
 
+# On macOS the temporary folder is behind a link, /var, and the journal refuses links on purpose.
+tempfile.tempdir = os.environ['TMPDIR'] = os.path.realpath(tempfile.gettempdir())
 HOME = tempfile.mkdtemp(prefix='initiative-tests.')
 atexit.register(shutil.rmtree, HOME, True)
 os.environ['HERMES_HOME'] = str(Path(HOME).resolve()/'.hermes')
